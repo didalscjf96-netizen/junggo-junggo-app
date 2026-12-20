@@ -49,6 +49,7 @@ export interface Analysis {
   rows: (Listing & { cond: Exclude<Condition, '전체'>; other: boolean })[];
   median: number;
   min: number;
+  max: number;
   count: number;
   byCond: Record<Exclude<Condition, '전체'>, { median: number; count: number }>;
   hidden: number;
@@ -80,5 +81,14 @@ export function analyze(items: Listing[], q: string, o: Opts): Analysis {
   if (o.localOnly) rows = rows.filter((x) => x.rg === 1);
   rows = rows.slice().sort((a, b) => a.price - b.price); // 최저가가 항상 맨 위
   const prices = rows.map((x) => x.price);
-  return { rows, median: median(prices), min: prices[0] || 0, count: prices.length, byCond, hidden, bySite };
+  return {
+    rows,
+    median: median(prices),
+    min: prices[0] || 0,
+    max: prices[prices.length - 1] || 0,
+    count: prices.length,
+    byCond,
+    hidden,
+    bySite,
+  };
 }

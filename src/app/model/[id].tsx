@@ -7,7 +7,7 @@ import { color, space } from '@/lib/theme';
 import { ago, md, won } from '@/lib/format';
 import { Button, Card, Delta, Empty, ListItem, SectionHeader, Segmented, T } from '@/components/ui';
 import { PriceChart } from '@/components/Chart';
-import { ListingRow } from '@/components/ListingRow';
+import { ListingGrid } from '@/components/ListingCard';
 
 type P = '7' | '30' | '90' | '0';
 
@@ -28,8 +28,11 @@ export default function ModelDetail() {
 
   const shown = sel || pts[pts.length - 1];
   const value = sel ? sel.median : st?.median || shown?.median || 0;
-  const newRows = (st?.rows || []).filter((r) => st?.newUrls.includes(r.url));
-  const cheapRows = (st?.rows || []).filter((r) => !st?.newUrls.includes(r.url)).slice(0, 10);
+  const allRows = st?.rows || [];
+  const newRows = allRows.filter((r) => st?.newUrls.includes(r.url));
+  const cheapRows = allRows.filter((r) => !st?.newUrls.includes(r.url)).slice(0, 12);
+  const maxPrice = allRows.length ? Math.max(...allRows.map((r) => r.price)) : st?.median || 0;
+  const stats = st && st.median ? { median: st.median, min: st.min, max: maxPrice, count: st.count } : undefined;
 
   const del = () => {
     const go = () => { removeModel(m.id); router.back(); };
@@ -38,7 +41,7 @@ export default function ModelDetail() {
   };
 
   return (
-    <ScrollView style={s.screen} contentContainerStyle={{ paddingBottom: space.xl * 2 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => refreshModel(m.id)} tintColor={color.accent} />}>
+    <ScrollView style={s.screen} contentContainerStyle={{ paddingBottom: space.xl * 2 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => refreshModel(m.id)} tintColor={color.text} />}>
       <Stack.Screen options={{ title: '' }} />
       <View style={s.pad}>
         <T v="body2" sub>{m.q}</T>
@@ -68,11 +71,17 @@ export default function ModelDetail() {
       {newRows.length ? (
         <>
           <SectionHeader title={'새 매물 ' + newRows.length} />
-          {newRows.map((r) => <ListingRow key={r.url} it={r} q={m.q} isNew />)}
+          <ListingGrid items={newRows} q={m.q} stats={stats} newUrls={st?.newUrls} />
         </>
       ) : null}
+
       <SectionHeader title="지금 싼 매물" />
-      {cheapRows.length ? cheapRows.map((r) => <ListingRow key={r.url} it={r} q={m.q} />) : <Empty title={refreshing ? '확인 중이에요' : '매물이 없어요'} />}
+      {cheapRows.length ? (
+        <ListingGrid items={cheapRows} q={m.q} stats={stats} />
+      ) : (
+        <Empty title={refreshing ? '확인 중이에요' : '매물이 없어요'} />
+      )}
+
       <T v="caption" muted style={[s.pad, { marginTop: space.lg }]}>{st ? ago(st.at) + ' 확인' : ''}</T>
       <View style={[s.pad, { marginTop: space.lg }]}>
         <Button label="추적 그만하기" kind="text" onPress={del} />

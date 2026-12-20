@@ -4,6 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { card, color, radius, size, space, type, webNoOutline, weight, type TypeName } from '@/lib/theme';
 import { pct, won } from '@/lib/format';
+import { CharacterMark } from './Icons';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -24,7 +25,7 @@ export function Delta({ now, prev, v = 'caption', won: showWon }: { now: number;
   if (!now || !prev || now === prev) return null;
   const d = now - prev;
   return (
-    <T v={v} style={{ color: d < 0 ? color.down : color.up, fontWeight: weight.medium }}>
+    <T v={v} style={{ color: d < 0 ? color.down : color.up, fontWeight: weight.semibold }}>
       {d < 0 ? '▼' : '▲'} {showWon ? won(Math.abs(d)) : Math.abs(pct(now, prev)) + '%'}
     </T>
   );
@@ -34,18 +35,19 @@ export function Card({ children, style }: { children: React.ReactNode; style?: S
   return <View style={[card, style]}>{children}</View>;
 }
 
-export function Button({ label, onPress, kind = 'primary', disabled, icon }: { label: string; onPress?: () => void; kind?: 'primary' | 'secondary' | 'text'; disabled?: boolean; icon?: IconName }) {
+export function Button({ label, onPress, kind = 'primary', disabled, icon }: { label: string; onPress?: () => void; kind?: 'primary' | 'secondary' | 'outline' | 'text'; disabled?: boolean; icon?: IconName }) {
   const bg = kind === 'primary' ? color.accent : kind === 'secondary' ? color.surface : color.transparent;
-  const fg = kind === 'primary' ? color.onAccent : kind === 'secondary' ? color.text : color.textSub;
+  const fg = kind === 'primary' ? color.onAccent : kind === 'text' ? color.textSub : color.text;
+  const border = kind === 'outline' ? { borderWidth: 1, borderColor: color.line } : undefined;
   return (
     <Pressable
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [s.btn, { backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.85 : 1 }]}
+      style={({ pressed }) => [s.btn, border, { backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.84 : 1 }]}
       accessibilityRole="button"
     >
       {icon ? <Icon name={icon} size={size.iconSm} tint={fg} /> : null}
-      <T v="body1" style={{ color: fg }}>{label}</T>
+      <T v="body1" style={{ color: fg, fontWeight: weight.bold }}>{label}</T>
     </Pressable>
   );
 }
@@ -77,7 +79,7 @@ export function Thumb({ uri, dim }: { uri: string | null; dim?: boolean }) {
   return uri ? <Image source={{ uri }} style={[s.thumb, dim && { opacity: 0.4 }]} /> : <View style={s.thumb} />;
 }
 
-/** 모든 목록의 한 줄: 썸네일 · 제목 · 가격 · 보조 한 줄 (+ 오른쪽 보조 요소) */
+/** 목록 한 줄: 썸네일 · 제목 · 가격 · 보조 한 줄 (+ 오른쪽 보조 요소) */
 export function Row({ thumb, title, price, priceExtra, sub, right, onPress, dim }: { thumb?: string | null; title: string; price?: string; priceExtra?: React.ReactNode; sub?: string; right?: React.ReactNode; onPress?: () => void; dim?: boolean }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [s.row, pressed && { backgroundColor: color.surface }]}>
@@ -101,7 +103,7 @@ export function SectionHeader({ title, action, onAction }: { title: string; acti
   return (
     <View style={s.secHead}>
       <T v="h2">{title}</T>
-      {action ? <Pressable onPress={onAction} hitSlop={space.sm}><T v="body2" style={{ color: color.textSub }}>{action}</T></Pressable> : null}
+      {action ? <Pressable onPress={onAction} hitSlop={space.sm}><T v="caption" style={{ color: color.textSub, fontWeight: weight.semibold }}>{action}</T></Pressable> : null}
     </View>
   );
 }
@@ -109,8 +111,8 @@ export function SectionHeader({ title, action, onAction }: { title: string; acti
 export function ListItem({ title, value, onPress, icon, right }: { title: string; value?: string; onPress?: () => void; icon?: IconName; right?: React.ReactNode }) {
   return (
     <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => [s.item, pressed && { backgroundColor: color.surface }]}>
-      {icon ? <Icon name={icon} tint={color.textSub} /> : null}
-      <T v="body2" style={{ flex: 1 }}>{title}</T>
+      {icon ? <Icon name={icon} tint={color.text} /> : null}
+      <T v="body2" style={{ flex: 1, fontWeight: weight.medium }}>{title}</T>
       {value ? <T v="body2" sub numberOfLines={1}>{value}</T> : null}
       {right ?? (onPress ? <Icon name="chevron-forward-outline" size={size.iconSm} tint={color.textMuted} /> : null)}
     </Pressable>
@@ -121,7 +123,7 @@ export function SwitchItem({ title, sub, value, onChange }: { title: string; sub
   return (
     <View style={s.item}>
       <View style={{ flex: 1 }}>
-        <T v="body2">{title}</T>
+        <T v="body2" style={{ fontWeight: weight.medium }}>{title}</T>
         {sub ? <T v="caption">{sub}</T> : null}
       </View>
       <Switch value={value} onValueChange={onChange} trackColor={{ true: color.accent, false: color.line }} thumbColor={color.bg} {...({ activeThumbColor: color.bg } as object)} />
@@ -139,12 +141,12 @@ export function Option({ label, sub, selected, onPress }: { label: string; sub?:
   );
 }
 
-export function Field(props: TextInputProps & { icon?: IconName; big?: boolean; trailing?: React.ReactNode }) {
-  const { icon, big, trailing, style, ...rest } = props;
+export function Field(props: TextInputProps & { icon?: IconName; big?: boolean; bordered?: boolean; trailing?: React.ReactNode }) {
+  const { icon, big, bordered, trailing, style, ...rest } = props;
   return (
-    <View style={[s.field, big && s.fieldBig]}>
-      {icon ? <Icon name={icon} tint={color.textMuted} /> : null}
-      <TextInput placeholderTextColor={color.textMuted} {...rest} style={[type.body1, { flex: 1, fontWeight: weight.regular, height: '100%' }, webNoOutline, style]} />
+    <View style={[s.field, big && s.fieldBig, bordered && s.fieldBordered]}>
+      {icon ? <Icon name={icon} size={20} tint={bordered ? color.text : color.textMuted} /> : null}
+      <TextInput placeholderTextColor={color.textMuted} {...rest} style={[type.body2, { flex: 1, fontSize: 15, fontWeight: weight.regular, height: '100%' }, webNoOutline, style]} />
       {trailing}
     </View>
   );
@@ -155,7 +157,7 @@ export function Empty({ title, sub, action, onAction }: { title: string; sub?: s
     <View style={s.empty}>
       <T v="body1" style={{ textAlign: 'center' }}>{title}</T>
       {sub ? <T v="caption" style={{ textAlign: 'center', marginTop: space.xs }}>{sub}</T> : null}
-      {action ? <View style={{ marginTop: space.lg, alignSelf: 'stretch' }}><Button label={action} kind="secondary" onPress={onAction} /></View> : null}
+      {action ? <View style={{ marginTop: space.lg, alignSelf: 'stretch' }}><Button label={action} kind="outline" onPress={onAction} /></View> : null}
     </View>
   );
 }
@@ -178,35 +180,31 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
 }
 
 export function Divider() {
-  return <View style={{ height: space.sm, backgroundColor: color.surface }} />;
+  return <View style={{ height: 8, backgroundColor: color.surface }} />;
 }
 
-export function Logo({ size: n = size.avatar }: { size?: number }) {
-  return (
-    <View style={{ width: n, height: n, borderRadius: n * 0.28, backgroundColor: color.text, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: color.onAccent, fontWeight: '900', fontSize: n * 0.5 }}>중</Text>
-      <View style={{ position: 'absolute', right: n * 0.14, bottom: n * 0.16, width: n * 0.2, height: n * 0.2, borderRadius: n, backgroundColor: color.accent }} />
-    </View>
-  );
+export function Logo({ size: n = 34 }: { size?: number }) {
+  return <CharacterMark size={n} />;
 }
 
 const s = StyleSheet.create({
   btn: { height: size.control, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg },
   iconBtn: { width: size.controlSm, height: size.controlSm, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  seg: { flexDirection: 'row', backgroundColor: color.surface, borderRadius: radius.md, padding: space.xs },
-  segItem: { flex: 1, height: size.controlSm, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
-  segOn: { backgroundColor: color.bg, shadowColor: color.text, shadowOpacity: 0.06, shadowRadius: space.xs, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
-  thumb: { width: size.thumb, height: size.thumb, borderRadius: radius.md, backgroundColor: color.surface },
+  seg: { flexDirection: 'row', backgroundColor: color.surface, borderRadius: radius.md, padding: 3 },
+  segItem: { flex: 1, height: size.controlSm, borderRadius: radius.sm + 1, alignItems: 'center', justifyContent: 'center' },
+  segOn: { backgroundColor: color.bg, shadowColor: color.text, shadowOpacity: 0.08, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  thumb: { width: size.thumb, height: size.thumb, borderRadius: radius.md, backgroundColor: color.surface, borderWidth: 1, borderColor: color.line },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, paddingVertical: space.md },
-  rowBody: { flex: 1, gap: space.xs / 2 },
+  rowBody: { flex: 1, gap: 3 },
   priceLine: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
   secHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xl, paddingTop: space.xl, paddingBottom: space.sm },
   item: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, minHeight: size.control, paddingVertical: space.md },
-  field: { flexDirection: 'row', alignItems: 'center', gap: space.sm, height: size.control, borderRadius: radius.md, backgroundColor: color.surface, paddingHorizontal: space.lg },
-  fieldBig: { height: size.control + space.md, borderRadius: radius.card },
+  field: { flexDirection: 'row', alignItems: 'center', gap: space.sm, height: size.control, borderRadius: radius.md, backgroundColor: color.surface, paddingHorizontal: space.md },
+  fieldBig: { height: 48, borderRadius: radius.md },
+  fieldBordered: { backgroundColor: color.bg, borderWidth: 1.5, borderColor: color.lineStrong },
   empty: { alignItems: 'center', paddingVertical: space.xl * 2, paddingHorizontal: space.xl },
   overlay: { flex: 1, backgroundColor: color.overlay },
   sheet: { backgroundColor: color.bg, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, paddingTop: space.sm, maxHeight: '85%' },
-  grabber: { alignSelf: 'center', width: space.xl + space.lg, height: space.xs, borderRadius: radius.pill, backgroundColor: color.line },
+  grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: radius.pill, backgroundColor: color.line },
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.sm },
 });

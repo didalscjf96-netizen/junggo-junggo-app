@@ -6,7 +6,7 @@ import { color, space } from '@/lib/theme';
 import { ago, won } from '@/lib/format';
 import { Delta, Empty, IconButton, Row, Segmented, T } from '@/components/ui';
 import { Sparkline } from '@/components/Chart';
-import { openListing } from '@/components/ListingRow';
+import { openListingDetail } from '@/lib/listingNav';
 
 type Tab = 'listing' | 'model';
 
@@ -25,7 +25,7 @@ export default function Track() {
       <Stack.Screen options={{}} />
       <View style={s.top}>
         <Segmented<Tab>
-          items={[{ key: 'listing', label: '찜한 매물 ' + listings.length }, { key: 'model', label: '관심 물건 시세 ' + models.length }]}
+          items={[{ key: 'listing', label: '찜한 매물 ' + listings.length }, { key: 'model', label: '관심 시세 ' + models.length }]}
           value={tab}
           onChange={setTab}
         />
@@ -34,10 +34,10 @@ export default function Track() {
           {tab === 'model' ? <IconButton name="add-outline" label="관심 물건 추가" onPress={() => router.push('/track/new')} /> : null}
         </View>
       </View>
-      <ScrollView contentContainerStyle={{ paddingBottom: space.xl * 2 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={color.accent} />}>
+      <ScrollView contentContainerStyle={{ paddingBottom: space.xl * 2 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={color.text} />}>
         {tab === 'listing' ? (
           listings.length === 0 ? (
-            <Empty title="찜한 매물이 없어요" sub="검색 결과에서 하트를 누르면 가격·예약·판매완료를 알려드려요." />
+            <Empty title="찜한 매물이 없어요" sub="매물 카드에서 하트를 누르면 가격·예약·판매완료를 알려드려요." />
           ) : listings.map((l) => {
             const x = listingState[l.id];
             const price = x?.price ?? l.price;
@@ -52,7 +52,22 @@ export default function Track() {
                 price={won(price)}
                 priceExtra={<Delta now={price} prev={l.price} won />}
                 sub={[status, l.site, ago(l.addedAt) + ' 찜'].join(' · ')}
-                onPress={() => openListing(l.url)}
+                onPress={() =>
+                  openListingDetail({
+                    listing: {
+                      site: l.site,
+                      title: l.title,
+                      price,
+                      status,
+                      image: l.image,
+                      posted: null,
+                      posted_rel: ago(l.addedAt) + ' 찜',
+                      url: l.url,
+                    },
+                    q: l.q,
+                    savedPrice: l.price,
+                  })
+                }
               />
             );
           })

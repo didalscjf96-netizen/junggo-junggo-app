@@ -40,6 +40,7 @@ export default function RootLayout() {
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: '중고중고' }} />
         <Stack.Screen name="search" options={{ title: '' }} />
+        <Stack.Screen name="listing" options={{ title: '' }} />
         <Stack.Screen name="model/[id]" options={{ title: '' }} />
         <Stack.Screen name="track/new" options={{ presentation: 'modal', title: '관심 물건 추적' }} />
         <Stack.Screen name="region" options={{ presentation: 'modal', title: '지역 설정' }} />

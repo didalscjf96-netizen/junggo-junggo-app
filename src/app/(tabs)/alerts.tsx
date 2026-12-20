@@ -6,7 +6,7 @@ import type { WatchEvent } from '@/lib/api';
 import { color, radius, size, space } from '@/lib/theme';
 import { ago } from '@/lib/format';
 import { Empty, Icon, T } from '@/components/ui';
-import { openListing } from '@/components/ListingRow';
+import { openListingDetail } from '@/lib/listingNav';
 
 const ICON: Record<WatchEvent['kind'], React.ComponentProps<typeof Icon>['name']> = {
   new_listing: 'sparkles-outline',
@@ -33,11 +33,28 @@ export default function Alerts() {
         const unread = e.at > lastSeenEventAt;
         return (
           <Pressable
-            onPress={() => (e.url ? openListing(e.url) : e.watchId.startsWith('m_') ? router.push('/model/' + e.watchId) : null)}
+            onPress={() =>
+              e.url
+                ? openListingDetail({
+                    listing: {
+                      site: e.site || '마켓',
+                      title: e.title,
+                      price: e.price || 0,
+                      status: '판매중',
+                      image: null,
+                      posted: e.at,
+                      posted_rel: ago(e.at),
+                      url: e.url,
+                    },
+                  })
+                : e.watchId.startsWith('m_')
+                  ? router.push('/model/' + e.watchId)
+                  : null
+            }
             style={({ pressed }) => [s.row, pressed && { backgroundColor: color.surface }]}
           >
-            <View style={[s.icon, unread && { backgroundColor: color.accentSoft }]}>
-              <Icon name={ICON[e.kind]} size={size.iconSm} tint={unread ? color.accent : color.textSub} />
+            <View style={[s.icon, unread && { backgroundColor: color.text }]}>
+              <Icon name={ICON[e.kind]} size={size.iconSm} tint={unread ? '#FFFFFF' : color.textSub} />
             </View>
             <View style={{ flex: 1 }}>
               <T v="caption">{EVENT_TEXT[e.kind]} · {ago(e.at)}</T>
