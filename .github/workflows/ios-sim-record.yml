@@ -1,4 +1,5 @@
 # 중고중고 iOS 시뮬레이터 Release 빌드 + 화면 녹화 (App Store 심사용 영상)
+# 화면 이동은 Maestro로 실제 탭을 눌러서 해요 (simctl openurl은 "Open in 중고중고?" 확인창이 떠서 쓰지 않음)
 name: iOS Simulator Record
 
 on:
@@ -33,6 +34,13 @@ jobs:
         working-directory: ios
         run: pod install
 
+      - name: Install Maestro
+        run: |
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          brew install mobile-dev-inc/tap/maestro || curl -fsSL "https://get.maestro.mobile.dev" | bash
+          export PATH="$PATH:$HOME/.maestro/bin"
+          maestro --version
+
       - name: Pick simulator
         run: |
           xcrun simctl list devices available
@@ -63,39 +71,105 @@ jobs:
           grep -E "BUILD (SUCCEEDED|FAILED)" build.log || true
           APP_PATH=$(ls -d build/Build/Products/Release-iphonesimulator/*.app | head -1)
           echo "APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
-          ls -la "$APP_PATH" | head -40
 
       - name: Boot & record
         run: |
-          set -x
+          export PATH="$PATH:$HOME/.maestro/bin"
+          mkdir -p shots
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           sleep 4
           xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
           xcrun simctl install "$UDID" "$APP_PATH"
+          # 첫 실행(번들 로딩)을 미리 끝내 두고 종료 → 녹화 때는 빠르게 떠요
+          xcrun simctl launch "$UDID" com.junggojunggo.app || true
+          sleep 15
+          xcrun simctl terminate "$UDID" com.junggojunggo.app || true
+          sleep 2
+          xcrun simctl io "$UDID" screenshot shots/00_springboard.png || true
+
+          cat > flow_a.yaml <<'EOF'
+          appId: com.junggojunggo.app
+          ---
+          - launchApp
+          - waitForAnimationToEnd
+          - extendedWaitUntil:
+              visible: "찾는 물건을 검색해 보세요"
+              timeout: 20000
+          - waitForAnimationToEnd:
+              timeout: 6000
+          - swipe:
+              start: 50%, 75%
+              end: 50%, 35%
+              duration: 900
+          - waitForAnimationToEnd
+          - swipe:
+              start: 50%, 75%
+              end: 50%, 35%
+              duration: 900
+          - waitForAnimationToEnd
+          - swipe:
+              start: 50%, 35%
+              end: 50%, 80%
+              duration: 900
+          - swipe:
+              start: 50%, 35%
+              end: 50%, 80%
+              duration: 900
+          - waitForAnimationToEnd
+          - tapOn: "에어팟"
+          - waitForAnimationToEnd:
+              timeout: 6000
+          - tapOn: "전체"
+          - waitForAnimationToEnd:
+              timeout: 8000
+          - swipe:
+              start: 50%, 75%
+              end: 50%, 35%
+              duration: 900
+          - waitForAnimationToEnd
+          - tapOn:
+              point: "26%, 45%"
+          - waitForAnimationToEnd:
+              timeout: 6000
+          EOF
+
+          cat > flow_b.yaml <<'EOF'
+          appId: com.junggojunggo.app
+          ---
+          - tapOn:
+              point: "7%, 9%"
+          - waitForAnimationToEnd
+          - tapOn:
+              point: "7%, 9%"
+          - waitForAnimationToEnd
+          - tapOn: "찜·추적"
+          - waitForAnimationToEnd:
+              timeout: 5000
+          - tapOn: "알림"
+          - waitForAnimationToEnd:
+              timeout: 5000
+          - tapOn: "마이"
+          - waitForAnimationToEnd:
+              timeout: 5000
+          - tapOn: "홈"
+          - waitForAnimationToEnd:
+              timeout: 5000
+          EOF
+          sed -i '' 's/^          //' flow_a.yaml flow_b.yaml
+          cat flow_a.yaml; cat flow_b.yaml
+
           xcrun simctl io "$UDID" recordVideo --codec=h264 --force demo.mp4 &
           REC_PID=$!
           sleep 3
-          xcrun simctl launch "$UDID" com.junggojunggo.app
-          sleep 8
-          xcrun simctl io "$UDID" screenshot shot_home.png || true
-          open_url() {
-            xcrun simctl openurl "$UDID" "$1"
-            sleep 1.5
-            # iOS may ask "Open in 중고중고?" — try to confirm with cliclick (Return/tap) if installed
-            xcrun simctl io "$UDID" screenshot "shot_after_open_$(echo "$1" | tr -c 'a-zA-Z0-9' '_').png" || true
-          }
-          Q1=$(python3 -c 'import urllib.parse;print(urllib.parse.quote("에어팟 프로"))')
-          Q2=$(python3 -c 'import urllib.parse;print(urllib.parse.quote("아이폰 16"))')
-          open_url "junggojunggo://search?q=$Q1"; sleep 6
-          open_url "junggojunggo://track"; sleep 5
-          open_url "junggojunggo://alerts"; sleep 5
-          open_url "junggojunggo://settings"; sleep 4
-          open_url "junggojunggo://search?q=$Q2"; sleep 6
-          open_url "junggojunggo://"; sleep 5
-          sleep 2
+          maestro --device "$UDID" test flow_a.yaml || echo "FLOW_A_FAILED"
+          xcrun simctl io "$UDID" screenshot shots/01_after_a.png || true
+          sleep 4
+          maestro --device "$UDID" test flow_b.yaml || echo "FLOW_B_FAILED"
+          xcrun simctl io "$UDID" screenshot shots/02_after_b.png || true
+          sleep 3
           kill -INT $REC_PID && wait $REC_PID || true
-          ls -la demo.mp4 shot_*.png
+          ls -la demo.mp4 shots
           SIZE=$(stat -f%z demo.mp4)
           test "$SIZE" -gt 100000
 
@@ -106,6 +180,7 @@ jobs:
           name: ios-sim-demo
           path: |
             demo.mp4
-            shot_*.png
+            shots/*.png
             build.log
+            ~/.maestro/tests/**
           retention-days: 7
