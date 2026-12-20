@@ -50,6 +50,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Patch expo-modules-jsi for Xcode 26.2+ (expo/expo#52754)
+        run: python3 scripts/patch-expo-modules-jsi.py
+
       - name: Typecheck
         run: npx tsc --noEmit
 
