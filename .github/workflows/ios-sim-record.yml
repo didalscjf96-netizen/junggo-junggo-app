@@ -1,0 +1,111 @@
+# 중고중고 iOS 시뮬레이터 Release 빌드 + 화면 녹화 (App Store 심사용 영상)
+name: iOS Simulator Record
+
+on:
+  workflow_dispatch:
+
+jobs:
+  record:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Patch expo-modules-jsi for Xcode 26.2+ (expo/expo#52754)
+        run: python3 scripts/patch-expo-modules-jsi.py
+
+      - name: Expo prebuild
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: CocoaPods
+        working-directory: ios
+        run: pod install
+
+      - name: Pick simulator
+        run: |
+          xcrun simctl list devices available
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          cands=[]
+          for rt,devs in d.items():
+              if "iOS" not in rt: continue
+              for x in devs:
+                  if x.get("isAvailable") and x["name"].startswith("iPhone"):
+                      cands.append((rt,x["name"],x["udid"]))
+          pref=["iPhone 16 Pro","iPhone 16","iPhone 17 Pro","iPhone 17","iPhone 16 Pro Max","iPhone 15 Pro"]
+          cands.sort(key=lambda c:(pref.index(c[1]) if c[1] in pref else 99, c[0]))
+          print(cands[0][2]); print("picked",cands[0],file=sys.stderr)
+          ')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+
+      - name: Build Release for Simulator
+        run: |
+          WS=$(ls -d ios/*.xcworkspace | head -1)
+          SCHEME=$(basename "$WS" .xcworkspace)
+          echo "workspace=$WS scheme=$SCHEME"
+          set -o pipefail
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
+            -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO build \
+            > build.log 2>&1 || { tail -150 build.log; exit 1; }
+          grep -E "BUILD (SUCCEEDED|FAILED)" build.log || true
+          APP_PATH=$(ls -d build/Build/Products/Release-iphonesimulator/*.app | head -1)
+          echo "APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
+          ls -la "$APP_PATH" | head -40
+
+      - name: Boot & record
+        run: |
+          set -x
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          sleep 4
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
+          xcrun simctl install "$UDID" "$APP_PATH"
+          xcrun simctl io "$UDID" recordVideo --codec=h264 --force demo.mp4 &
+          REC_PID=$!
+          sleep 3
+          xcrun simctl launch "$UDID" com.junggojunggo.app
+          sleep 8
+          xcrun simctl io "$UDID" screenshot shot_home.png || true
+          open_url() {
+            xcrun simctl openurl "$UDID" "$1"
+            sleep 1.5
+            # iOS may ask "Open in 중고중고?" — try to confirm with cliclick (Return/tap) if installed
+            xcrun simctl io "$UDID" screenshot "shot_after_open_$(echo "$1" | tr -c 'a-zA-Z0-9' '_').png" || true
+          }
+          Q1=$(python3 -c 'import urllib.parse;print(urllib.parse.quote("에어팟 프로"))')
+          Q2=$(python3 -c 'import urllib.parse;print(urllib.parse.quote("아이폰 16"))')
+          open_url "junggojunggo://search?q=$Q1"; sleep 6
+          open_url "junggojunggo://track"; sleep 5
+          open_url "junggojunggo://alerts"; sleep 5
+          open_url "junggojunggo://settings"; sleep 4
+          open_url "junggojunggo://search?q=$Q2"; sleep 6
+          open_url "junggojunggo://"; sleep 5
+          sleep 2
+          kill -INT $REC_PID && wait $REC_PID || true
+          ls -la demo.mp4 shot_*.png
+          SIZE=$(stat -f%z demo.mp4)
+          test "$SIZE" -gt 100000
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-sim-demo
+          path: |
+            demo.mp4
+            shot_*.png
+            build.log
+          retention-days: 7
