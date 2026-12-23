@@ -85,7 +85,6 @@ export default function ListingDetail() {
   const pf = platformStyle(listing.site);
   const cond = condOf(listing.title);
   const saved = isWatched(listing.url);
-  const isDaangn = listing.site === '당근';
 
   // 시세 비교 계산
   const hasStats = !!stats && stats.median > 0;
@@ -344,9 +343,7 @@ export default function ListingDetail() {
           <View style={s.infoBox}>
             <Ionicons name="information-circle-outline" size={16} color={color.textSub} />
             <Text style={s.infoText}>
-              {isDaangn
-                ? '당근 매물은 당근 앱에서 검색해 채팅과 거래를 진행해 주세요'
-                : '채팅과 결제는 원본 플랫폼에서 직접 진행해 주세요'}
+              채팅과 결제는 원본 플랫폼에서 직접 진행해 주세요
             </Text>
           </View>
         </View>
@@ -354,57 +351,34 @@ export default function ListingDetail() {
 
       {/* 하단 고정 액션 바 */}
       <View style={[s.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        {isDaangn ? (
-          <>
-            <Pressable
-              onPress={() => toggleListing(listing, q)}
-              style={({ pressed }) => [s.wideSubBtn, pressed && { backgroundColor: color.surface }]}
-              accessibilityLabel={saved ? '찜 해제' : '찜하기'}
-            >
-              <Ionicons name={saved ? 'heart' : 'heart-outline'} size={20} color={saved ? color.heart : color.text} />
-              <Text style={s.wideSubText}>{saved ? '찜 완료' : '찜하기'}</Text>
-            </Pressable>
+        <Pressable
+          onPress={() => toggleListing(listing, q)}
+          style={({ pressed }) => [s.subActionBtn, pressed && { backgroundColor: color.surface }]}
+          accessibilityLabel={saved ? '찜 해제' : '찜하기'}
+        >
+          <Ionicons name={saved ? 'heart' : 'heart-outline'} size={21} color={saved ? color.heart : color.text} />
+          <Text style={s.subActionLabel}>{saved ? '찜됨' : '찜'}</Text>
+        </Pressable>
 
-            <Pressable
-              onPress={() => router.push({ pathname: '/track/new', params: { q: trackQuery } })}
-              style={({ pressed }) => [s.ctaBtn, pressed && { opacity: 0.86 }]}
-              accessibilityRole="button"
-            >
-              <Ionicons name="notifications-outline" size={18} color="#FFFFFF" />
-              <Text style={s.ctaText}>가격 추적 알림</Text>
-            </Pressable>
-          </>
-        ) : (
-          <>
-            <Pressable
-              onPress={() => toggleListing(listing, q)}
-              style={({ pressed }) => [s.subActionBtn, pressed && { backgroundColor: color.surface }]}
-              accessibilityLabel={saved ? '찜 해제' : '찜하기'}
-            >
-              <Ionicons name={saved ? 'heart' : 'heart-outline'} size={21} color={saved ? color.heart : color.text} />
-              <Text style={s.subActionLabel}>{saved ? '찜됨' : '찜'}</Text>
-            </Pressable>
+        <Pressable
+          onPress={() => router.push({ pathname: '/track/new', params: { q: trackQuery } })}
+          style={({ pressed }) => [s.subActionBtn, pressed && { backgroundColor: color.surface }]}
+          accessibilityLabel="가격 추적"
+        >
+          <Ionicons name="notifications-outline" size={20} color={color.text} />
+          <Text style={s.subActionLabel}>가격 추적</Text>
+        </Pressable>
 
-            <Pressable
-              onPress={() => router.push({ pathname: '/track/new', params: { q: trackQuery } })}
-              style={({ pressed }) => [s.subActionBtn, pressed && { backgroundColor: color.surface }]}
-              accessibilityLabel="가격 추적"
-            >
-              <Ionicons name="notifications-outline" size={20} color={color.text} />
-              <Text style={s.subActionLabel}>가격 추적</Text>
-            </Pressable>
+        <Pressable
+          onPress={openOriginal}
+          style={({ pressed }) => [s.ctaBtn, pressed && { opacity: 0.86 }]}
+          accessibilityRole="button"
+        >
+          <View style={[s.ctaDot, { backgroundColor: pf.solid }]} />
+          <Text style={s.ctaText}>{pf.label}에서 거래하기</Text>
+          <Ionicons name="open-outline" size={16} color="#FFFFFF" />
+        </Pressable>
 
-            <Pressable
-              onPress={openOriginal}
-              style={({ pressed }) => [s.ctaBtn, pressed && { opacity: 0.86 }]}
-              accessibilityRole="button"
-            >
-              <View style={[s.ctaDot, { backgroundColor: pf.solid }]} />
-              <Text style={s.ctaText}>{pf.label}에서 거래하기</Text>
-              <Ionicons name="open-outline" size={16} color="#FFFFFF" />
-            </Pressable>
-          </>
-        )}
       </View>
     </View>
   );
@@ -559,19 +533,6 @@ const s = StyleSheet.create({
     gap: 2,
   },
   subActionLabel: { fontSize: 10.5, fontWeight: '600', color: color.textSub },
-  wideSubBtn: {
-    height: 50,
-    paddingHorizontal: 18,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.lineStrong,
-    backgroundColor: color.bg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-  },
-  wideSubText: { fontSize: 14.5, fontWeight: '700', color: color.text },
   ctaBtn: {
     flex: 1,
     height: 50,
