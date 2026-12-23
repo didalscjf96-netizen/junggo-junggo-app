@@ -28,6 +28,20 @@ export function CharacterMark({ size = 32 }: { size?: number }) {
   );
 }
 
+/** 홈페이지·히어로용 대형 B안 훔쳐보는 선화 캐릭터 (웹사이트 JJC와 동일 비율) */
+export function HeroCharacterMark({ width = 128 }: { width?: number }) {
+  const height = Math.round((width * 734) / 1024);
+  return (
+    <Svg width={width} height={height} viewBox="0 290 1024 734">
+      <Circle cx="512" cy="815" r="480" fill="#FFFFFF" stroke="#141418" strokeWidth="40" />
+      <G transform="translate(548 597) rotate(-18)">
+        <Rect x="-130" y="-92" width="84" height="196" rx="42" fill="#141418" />
+        <Rect x="56" y="-98" width="76" height="190" rx="38" fill="#141418" />
+      </G>
+    </Svg>
+  );
+}
+
 /** 홈 탭 아이콘 — 깔끔한 모노크롬 선화 */
 export function HomeTabIcon({ active, tint = color.text, size = 22 }: { active?: boolean; tint?: string; size?: number }) {
   return (

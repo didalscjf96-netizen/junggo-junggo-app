@@ -21,7 +21,7 @@ export default function SettingsScreen() {
   const pushText = !push ? '확인 중' : push.status === 'granted' ? '켜짐' : push.status === 'denied' ? '꺼짐' : push.status === 'unsupported' ? '지원 안 함' : '오류';
   const reset = () => {
     if (Platform.OS === 'web') { resetAll(); return; }
-    Alert.alert('추적 정보를 모두 지울까요?', '찜한 매물, 관심 물건, 알림 기록이 지워져요.', [{ text: '취소', style: 'cancel' }, { text: '지우기', style: 'destructive', onPress: () => resetAll() }]);
+    Alert.alert('추적 정보를 모두 지울까요?', '찜한 매물, 관심 물건, 알림 기록이 지워져요', [{ text: '취소', style: 'cancel' }, { text: '지우기', style: 'destructive', onPress: () => resetAll() }]);
   };
   return (
     <ScrollView style={s.screen} contentContainerStyle={{ paddingBottom: space.xl * 2 }}>
@@ -36,7 +36,7 @@ export default function SettingsScreen() {
       <ListItem icon="shield-checkmark-outline" title="개인정보처리방침" onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)} />
       <ListItem icon="document-text-outline" title="이용약관" onPress={() => WebBrowser.openBrowserAsync(TERMS_URL)} />
       <ListItem icon="globe-outline" title="중고중고 웹사이트" onPress={() => WebBrowser.openBrowserAsync(SITE)} />
-      <T v="caption" style={s.note}>매물 정보는 번개장터 · 중고나라 · 당근의 공개 검색 결과예요. 채팅과 결제는 각 앱에서 직접 해 주세요.</T>
+      <T v="caption" style={s.note}>매물 정보는 번개장터 · 중고나라 · 당근의 공개 검색 결과예요 · 채팅과 결제는 각 앱에서 직접 해 주세요</T>
       <Button label="추적 정보 모두 지우기" kind="text" onPress={reset} />
       <T v="caption" muted style={{ textAlign: 'center' }}>중고중고 {Constants.expoConfig?.version || ''}</T>
     </ScrollView>

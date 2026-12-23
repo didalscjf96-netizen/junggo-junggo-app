@@ -28,7 +28,7 @@ export default function Alerts() {
       style={s.screen}
       data={events}
       keyExtractor={(e) => e.id}
-      ListEmptyComponent={<Empty title="아직 알림이 없어요" sub="새 매물이 뜨거나 찜한 매물이 바뀌면 여기에 쌓여요." />}
+      ListEmptyComponent={<Empty title="아직 알림이 없어요" sub="새 매물이 뜨거나 찜한 매물이 바뀌면 여기에 쌓여요" />}
       renderItem={({ item: e }) => {
         const unread = e.at > lastSeenEventAt;
         return (

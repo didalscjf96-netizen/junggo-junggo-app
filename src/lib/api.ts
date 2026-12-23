@@ -75,6 +75,56 @@ export function search(q: string, loc?: string | null): Promise<SearchResponse> 
   return req<SearchResponse>('/api/search?q=' + encodeURIComponent(q) + (loc ? '&loc=' + encodeURIComponent(loc) : ''), {}, 30000);
 }
 
+/* ---------- 매물 상세 ---------- */
+export interface ItemDetail {
+  ok: boolean;
+  partial?: boolean;
+  source: string;
+  images: string[];
+  description: string;
+  condition: string;
+  tradeMethod: string;
+  shippingFee: string;
+  location: string;
+  sellerName: string;
+  views: number | null;
+  likes: number | null;
+  tags: string[];
+  postedAt: string | number | null;
+  cached?: boolean;
+}
+
+const ITEM_DETAIL_CACHE = new Map<string, ItemDetail>();
+
+function sourceKeyOf(site: string): string {
+  if (site === '번개장터') return 'bunjang';
+  if (site === '중고나라') return 'joongna';
+  if (site === '당근') return 'daangn';
+  return '';
+}
+
+/** GET /api/item?url=&source= — 매물 다중 사진·판매자 본문·상세 메타데이터 조회 */
+export async function fetchItemDetail(url: string, site: string): Promise<ItemDetail | null> {
+  const sk = sourceKeyOf(site);
+  if (!url || !sk) return null;
+  const hit = ITEM_DETAIL_CACHE.get(url);
+  if (hit) return hit;
+  try {
+    const d = await req<ItemDetail>(
+      '/api/item?url=' + encodeURIComponent(url) + '&source=' + encodeURIComponent(sk),
+      {},
+      12000,
+    );
+    if (d && d.ok) {
+      if (!d.partial) ITEM_DETAIL_CACHE.set(url, d);
+      return d;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /* ---------- 지역 ---------- */
 export interface RegionOption { v: string; label: string; full: string; lv: 0 | 1 | 2 }
 let regionCache: RegionOption[] | null = null;

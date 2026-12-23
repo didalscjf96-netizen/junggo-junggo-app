@@ -135,7 +135,7 @@ export default function Search() {
               <ListingCard it={item} q={data.q} stats={stats} />
             </View>
           )}
-          ListEmptyComponent={<Empty title="조건에 맞는 매물이 없어요" sub="필터를 바꿔 보세요." />}
+          ListEmptyComponent={<Empty title="조건에 맞는 매물이 없어요" sub="필터를 바꿔 보세요" />}
           contentContainerStyle={{ paddingBottom: space.xl * 2 }}
         />
       )}

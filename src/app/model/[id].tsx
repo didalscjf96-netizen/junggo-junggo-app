@@ -53,7 +53,7 @@ export default function ModelDetail() {
       </View>
 
       <View style={[s.pad, { marginTop: space.xl }]}>
-        {pts.length ? <PriceChart points={pts} target={m.target} onSelect={setSel} /> : <Empty title="시세 기록을 모으는 중이에요" sub="확인할 때마다 시세를 기록해 그래프로 보여 드려요." />}
+        {pts.length ? <PriceChart points={pts} target={m.target} onSelect={setSel} /> : <Empty title="시세 기록을 모으는 중이에요" sub="확인할 때마다 시세를 기록해 그래프로 보여 드려요" />}
         <View style={{ marginTop: space.lg }}>
           <Segmented<P> items={[{ key: '7', label: '1주' }, { key: '30', label: '1개월' }, { key: '90', label: '3개월' }, { key: '0', label: '전체' }]} value={period} onChange={(k) => { setPeriod(k); setSel(null); }} />
         </View>

@@ -37,7 +37,7 @@ export default function Track() {
       <ScrollView contentContainerStyle={{ paddingBottom: space.xl * 2 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={color.text} />}>
         {tab === 'listing' ? (
           listings.length === 0 ? (
-            <Empty title="찜한 매물이 없어요" sub="매물 카드에서 하트를 누르면 가격·예약·판매완료를 알려드려요." />
+            <Empty title="찜한 매물이 없어요" sub="매물 카드에서 하트를 누르면 가격·예약·판매완료를 알려드려요" />
           ) : listings.map((l) => {
             const x = listingState[l.id];
             const price = x?.price ?? l.price;
@@ -72,7 +72,7 @@ export default function Track() {
             );
           })
         ) : models.length === 0 ? (
-          <Empty title="추적 중인 관심 물건이 없어요" sub="모델·지역·목표가를 정하면 시세를 기록하고 싸게 뜨면 알려드려요." action="관심 물건 추가" onAction={() => router.push('/track/new')} />
+          <Empty title="추적 중인 관심 물건이 없어요" sub="모델·지역·목표가를 정하면 시세를 기록하고 싸게 뜨면 알려드려요" action="관심 물건 추가" onAction={() => router.push('/track/new')} />
         ) : models.map((m) => {
           const st = modelState[m.id];
           const h = localHistory[m.id] || [];

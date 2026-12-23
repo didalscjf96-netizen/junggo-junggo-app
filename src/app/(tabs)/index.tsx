@@ -9,7 +9,7 @@ import { useStore } from '@/lib/store';
 import { color, radius, space, webNoOutline } from '@/lib/theme';
 import { man } from '@/lib/format';
 import { Empty } from '@/components/ui';
-import { CharacterMark } from '@/components/Icons';
+import { HeroCharacterMark } from '@/components/Icons';
 import { ListingGrid, ListingGridSkeleton } from '@/components/ListingCard';
 
 const CATEGORIES = [
@@ -96,12 +96,8 @@ export default function Home() {
         />
       }
     >
-      {/* 상단 마켓플레이스 헤더 */}
-      <View style={s.header}>
-        <View style={s.brand}>
-          <CharacterMark size={32} />
-          <Text style={s.wordmark}>중고중고</Text>
-        </View>
+      {/* 상단 지역 선택 바 */}
+      <View style={s.topBar}>
         <Pressable
           onPress={() => router.push('/region')}
           style={({ pressed }) => [s.regionPill, pressed && { backgroundColor: color.surfacePressed }]}
@@ -110,6 +106,14 @@ export default function Home() {
           <Text style={s.regionText} numberOfLines={1}>{settings.region?.label || '전국'}</Text>
           <Ionicons name="chevron-down" size={13} color={color.textSub} />
         </Pressable>
+      </View>
+
+      {/* 미니멀 히어로: 중고중고 워드마크 + 대형 B안 훔쳐보는 캐릭터 */}
+      <View style={s.hero}>
+        <Text style={s.heroWord}>중고중고</Text>
+        <View style={s.heroCharWrap}>
+          <HeroCharacterMark width={132} />
+        </View>
       </View>
 
       {/* 선명한 블랙 보더 검색바 */}
@@ -210,7 +214,7 @@ export default function Home() {
       ) : analysis && analysis.rows.length > 0 ? (
         <ListingGrid items={analysis.rows.slice(0, 20)} q={activeCat.query} stats={stats} />
       ) : (
-        <Empty title="지금 올라온 매물이 없어요" sub="다른 카테고리를 선택하거나 직접 검색해 보세요." />
+        <Empty title="지금 올라온 매물이 없어요" sub="다른 카테고리를 선택하거나 직접 검색해 보세요" />
       )}
     </ScrollView>
   );
@@ -218,15 +222,30 @@ export default function Home() {
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
-  header: {
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
     paddingHorizontal: space.lg,
-    paddingVertical: 8,
+    paddingTop: 4,
+    paddingBottom: 2,
   },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  wordmark: { fontSize: 20, fontWeight: '900', color: color.text, letterSpacing: -0.7 },
+  hero: {
+    alignItems: 'center',
+    paddingTop: 4,
+    paddingBottom: 0,
+  },
+  heroWord: {
+    fontSize: 30,
+    fontWeight: '900',
+    color: color.text,
+    letterSpacing: -1.1,
+    marginBottom: 4,
+  },
+  heroCharWrap: {
+    marginBottom: -4,
+    overflow: 'hidden',
+  },
   regionPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -240,7 +259,7 @@ const s = StyleSheet.create({
     maxWidth: 140,
   },
   regionText: { fontSize: 12.5, fontWeight: '600', color: color.text },
-  searchWrap: { paddingHorizontal: space.lg, marginTop: 8 },
+  searchWrap: { paddingHorizontal: space.lg, marginTop: 0 },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',

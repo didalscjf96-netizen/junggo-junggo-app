@@ -1,9 +1,21 @@
-import React from 'react';
-import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Image,
+  Linking,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { Stack, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as WebBrowser from 'expo-web-browser';
+import * as api from '@/lib/api';
 import { getSelectedListing } from '@/lib/listingNav';
 import { condOf } from '@/lib/market';
 import { useStore } from '@/lib/store';
@@ -14,8 +26,51 @@ import { EmptyPhotoIcon } from '@/components/Icons';
 
 export default function ListingDetail() {
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
   const payload = getSelectedListing();
   const { isWatched, toggleListing } = useStore();
+
+  const [detail, setDetail] = useState<api.ItemDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(true);
+  const [photoIdx, setPhotoIdx] = useState(0);
+  const [brokenPhotos, setBrokenPhotos] = useState<Record<string, boolean>>({});
+
+  const listingUrl = payload?.listing.url || '';
+  const listingSite = payload?.listing.site || '';
+
+  useEffect(() => {
+    let alive = true;
+    setDetail(null);
+    setPhotoIdx(0);
+    setBrokenPhotos({});
+    if (!listingUrl || !listingSite) {
+      setDetailLoading(false);
+      return;
+    }
+    setDetailLoading(true);
+    api
+      .fetchItemDetail(listingUrl, listingSite)
+      .then((d) => {
+        if (!alive) return;
+        setDetail(d);
+      })
+      .finally(() => {
+        if (alive) setDetailLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [listingUrl, listingSite]);
+
+  const photos = useMemo(() => {
+    const raw =
+      detail?.images && detail.images.length > 0
+        ? detail.images
+        : payload?.listing.image
+          ? [payload.listing.image]
+          : [];
+    return raw.filter((u) => !!u && !brokenPhotos[u]);
+  }, [detail, payload?.listing.image, brokenPhotos]);
 
   if (!payload) {
     return (
@@ -30,6 +85,7 @@ export default function ListingDetail() {
   const pf = platformStyle(listing.site);
   const cond = condOf(listing.title);
   const saved = isWatched(listing.url);
+  const isDaangn = listing.site === '당근';
 
   // 시세 비교 계산
   const hasStats = !!stats && stats.median > 0;
@@ -71,6 +127,28 @@ export default function ListingDetail() {
 
   const trackQuery = q || listing.title.split(/\s+/).slice(0, 3).join(' ');
 
+  const onGalleryScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (screenWidth <= 0) return;
+    const idx = Math.round(e.nativeEvent.contentOffset.x / screenWidth);
+    const bounded = Math.max(0, Math.min(Math.max(0, photos.length - 1), idx));
+    if (bounded !== photoIdx) setPhotoIdx(bounded);
+  };
+
+  const detailChips: [string, string][] = [];
+  if (detail?.condition) detailChips.push(['상태', detail.condition]);
+  if (detail?.tradeMethod) detailChips.push(['거래', detail.tradeMethod]);
+  if (detail?.shippingFee) detailChips.push(['배송', detail.shippingFee]);
+  if (detail?.location) detailChips.push(['지역', detail.location]);
+  if (detail?.sellerName) detailChips.push(['판매자', detail.sellerName]);
+  if (typeof detail?.views === 'number' && detail.views > 0) {
+    detailChips.push(['조회', detail.views.toLocaleString('ko-KR')]);
+  }
+  if (typeof detail?.likes === 'number' && detail.likes > 0) {
+    detailChips.push(['찜', detail.likes.toLocaleString('ko-KR')]);
+  }
+
+  const displayIdx = Math.min(photoIdx, Math.max(0, photos.length - 1));
+
   return (
     <View style={s.screen}>
       <Stack.Screen
@@ -90,10 +168,37 @@ export default function ListingDetail() {
       />
 
       <ScrollView contentContainerStyle={{ paddingBottom: 110 + insets.bottom }} showsVerticalScrollIndicator={false}>
-        {/* 대형 정사각 상품 이미지 */}
-        <View style={s.heroWrap}>
-          {listing.image ? (
-            <Image source={{ uri: listing.image }} style={s.heroImg} resizeMode="cover" />
+        {/* 다중 사진 스와이프 갤러리 (원본 비율 유지 · 크롭 없음) */}
+        <View style={[s.heroWrap, { height: screenWidth }]}>
+          {photos.length > 0 ? (
+            <>
+              <ScrollView
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                onScroll={onGalleryScroll}
+                onMomentumScrollEnd={onGalleryScroll}
+                scrollEventThrottle={16}
+              >
+                {photos.map((uri) => (
+                  <View key={uri} style={[s.slide, { width: screenWidth, height: screenWidth }]}>
+                    <Image
+                      source={{ uri }}
+                      style={s.heroImg}
+                      resizeMode="contain"
+                      onError={() => setBrokenPhotos((prev) => ({ ...prev, [uri]: true }))}
+                    />
+                  </View>
+                ))}
+              </ScrollView>
+              {photos.length > 1 ? (
+                <View style={s.counterBadge}>
+                  <Text style={s.counterText}>
+                    {displayIdx + 1} / {photos.length}
+                  </Text>
+                </View>
+              ) : null}
+            </>
           ) : (
             <View style={s.heroEmpty}>
               <EmptyPhotoIcon size={52} tint="#CBD5E1" />
@@ -110,7 +215,7 @@ export default function ListingDetail() {
               <Text style={[s.pfPillText, { color: pf.text }]}>{pf.label}</Text>
             </View>
             <View style={s.condPill}>
-              <Text style={s.condText}>{cond}</Text>
+              <Text style={s.condText}>{detail?.condition || cond}</Text>
             </View>
             {listing.status && listing.status !== '판매중' ? (
               <View style={s.statusPill}>
@@ -131,10 +236,10 @@ export default function ListingDetail() {
           </View>
 
           <View style={s.metaRow}>
-            {listing.region ? (
+            {listing.region || detail?.location ? (
               <View style={s.metaChip}>
                 <Ionicons name="location-outline" size={13} color={color.textSub} />
-                <Text style={s.metaText}>{listing.region}</Text>
+                <Text style={s.metaText}>{listing.region || detail?.location}</Text>
               </View>
             ) : null}
             {listing.posted_rel ? (
@@ -144,6 +249,43 @@ export default function ListingDetail() {
               </View>
             ) : null}
           </View>
+        </View>
+
+        <View style={s.divider} />
+
+        {/* 판매자 설명 & 상세 정보 */}
+        <View style={s.section}>
+          <View style={s.cardHead}>
+            <Text style={s.sectionTitle}>판매자 설명</Text>
+            {detailLoading ? <Text style={s.sampleCount}>불러오는 중</Text> : null}
+          </View>
+
+          {detailChips.length > 0 ? (
+            <View style={s.detailChipRow}>
+              {detailChips.map(([k, v]) => (
+                <View key={k} style={s.detailChip}>
+                  <Text style={s.detailChipKey}>{k}</Text>
+                  <Text style={s.detailChipVal}>{v}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {detailLoading ? (
+            <View style={s.skelWrap}>
+              <View style={[s.skelLine, { width: '92%' }]} />
+              <View style={[s.skelLine, { width: '78%' }]} />
+              <View style={[s.skelLine, { width: '56%' }]} />
+            </View>
+          ) : detail?.description ? (
+            <View style={s.descBox}>
+              <Text style={s.descText}>{detail.description}</Text>
+            </View>
+          ) : (
+            <View style={s.descBox}>
+              <Text style={s.descEmpty}>원본 매물에 별도 설명이 없거나 불러오지 못했어요</Text>
+            </View>
+          )}
         </View>
 
         <View style={s.divider} />
@@ -201,40 +343,68 @@ export default function ListingDetail() {
           {/* 플랫폼 안내 캡션 */}
           <View style={s.infoBox}>
             <Ionicons name="information-circle-outline" size={16} color={color.textSub} />
-            <Text style={s.infoText}>판매자 상세 글과 채팅은 원본 플랫폼에서 확인할 수 있어요.</Text>
+            <Text style={s.infoText}>
+              {isDaangn
+                ? '당근 매물은 당근 앱에서 검색해 채팅과 거래를 진행해 주세요'
+                : '채팅과 결제는 원본 플랫폼에서 직접 진행해 주세요'}
+            </Text>
           </View>
         </View>
       </ScrollView>
 
       {/* 하단 고정 액션 바 */}
       <View style={[s.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <Pressable
-          onPress={() => toggleListing(listing, q)}
-          style={({ pressed }) => [s.subActionBtn, pressed && { backgroundColor: color.surface }]}
-          accessibilityLabel={saved ? '찜 해제' : '찜하기'}
-        >
-          <Ionicons name={saved ? 'heart' : 'heart-outline'} size={21} color={saved ? color.heart : color.text} />
-          <Text style={s.subActionLabel}>{saved ? '찜됨' : '찜'}</Text>
-        </Pressable>
+        {isDaangn ? (
+          <>
+            <Pressable
+              onPress={() => toggleListing(listing, q)}
+              style={({ pressed }) => [s.wideSubBtn, pressed && { backgroundColor: color.surface }]}
+              accessibilityLabel={saved ? '찜 해제' : '찜하기'}
+            >
+              <Ionicons name={saved ? 'heart' : 'heart-outline'} size={20} color={saved ? color.heart : color.text} />
+              <Text style={s.wideSubText}>{saved ? '찜 완료' : '찜하기'}</Text>
+            </Pressable>
 
-        <Pressable
-          onPress={() => router.push({ pathname: '/track/new', params: { q: trackQuery } })}
-          style={({ pressed }) => [s.subActionBtn, pressed && { backgroundColor: color.surface }]}
-          accessibilityLabel="가격 추적"
-        >
-          <Ionicons name="notifications-outline" size={20} color={color.text} />
-          <Text style={s.subActionLabel}>가격 추적</Text>
-        </Pressable>
+            <Pressable
+              onPress={() => router.push({ pathname: '/track/new', params: { q: trackQuery } })}
+              style={({ pressed }) => [s.ctaBtn, pressed && { opacity: 0.86 }]}
+              accessibilityRole="button"
+            >
+              <Ionicons name="notifications-outline" size={18} color="#FFFFFF" />
+              <Text style={s.ctaText}>가격 추적 알림</Text>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            <Pressable
+              onPress={() => toggleListing(listing, q)}
+              style={({ pressed }) => [s.subActionBtn, pressed && { backgroundColor: color.surface }]}
+              accessibilityLabel={saved ? '찜 해제' : '찜하기'}
+            >
+              <Ionicons name={saved ? 'heart' : 'heart-outline'} size={21} color={saved ? color.heart : color.text} />
+              <Text style={s.subActionLabel}>{saved ? '찜됨' : '찜'}</Text>
+            </Pressable>
 
-        <Pressable
-          onPress={openOriginal}
-          style={({ pressed }) => [s.ctaBtn, pressed && { opacity: 0.86 }]}
-          accessibilityRole="button"
-        >
-          <View style={[s.ctaDot, { backgroundColor: pf.solid }]} />
-          <Text style={s.ctaText}>{pf.label}에서 거래하기</Text>
-          <Ionicons name="open-outline" size={16} color="#FFFFFF" />
-        </Pressable>
+            <Pressable
+              onPress={() => router.push({ pathname: '/track/new', params: { q: trackQuery } })}
+              style={({ pressed }) => [s.subActionBtn, pressed && { backgroundColor: color.surface }]}
+              accessibilityLabel="가격 추적"
+            >
+              <Ionicons name="notifications-outline" size={20} color={color.text} />
+              <Text style={s.subActionLabel}>가격 추적</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={openOriginal}
+              style={({ pressed }) => [s.ctaBtn, pressed && { opacity: 0.86 }]}
+              accessibilityRole="button"
+            >
+              <View style={[s.ctaDot, { backgroundColor: pf.solid }]} />
+              <Text style={s.ctaText}>{pf.label}에서 거래하기</Text>
+              <Ionicons name="open-outline" size={16} color="#FFFFFF" />
+            </Pressable>
+          </>
+        )}
       </View>
     </View>
   );
@@ -243,9 +413,20 @@ export default function ListingDetail() {
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
   headerBtn: { padding: 4 },
-  heroWrap: { width: '100%', aspectRatio: 1, backgroundColor: color.surface },
+  heroWrap: { width: '100%', backgroundColor: color.surface, position: 'relative' },
+  slide: { alignItems: 'center', justifyContent: 'center', backgroundColor: color.surface },
   heroImg: { width: '100%', height: '100%' },
   heroEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  counterBadge: {
+    position: 'absolute',
+    right: 14,
+    bottom: 14,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(20, 20, 24, 0.78)',
+  },
+  counterText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF', fontVariant: ['tabular-nums'] },
   section: { paddingHorizontal: space.xl, paddingVertical: space.lg },
   badgeRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
   pfPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
@@ -259,24 +440,47 @@ const s = StyleSheet.create({
   priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 10 },
   price: { fontSize: 27, lineHeight: 33, fontWeight: '800', color: color.text, letterSpacing: -0.7 },
   savedDelta: { fontSize: 13, fontWeight: '600' },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10 },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12 },
   metaChip: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  metaText: { fontSize: 13, color: color.textSub },
+  metaText: { fontSize: 12.5, color: color.textSub },
   divider: { height: 8, backgroundColor: color.surface },
-  cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: color.text, letterSpacing: -0.3 },
-  sampleCount: { fontSize: 12, color: color.textMuted },
-  analysisCard: {
-    borderRadius: radius.card,
+  cardHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 12 },
+  sectionTitle: { fontSize: 16, fontWeight: '800', color: color.text, letterSpacing: -0.3 },
+  sampleCount: { fontSize: 12, color: color.textSub },
+  detailChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 12 },
+  detailChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: color.surface,
     borderWidth: 1,
     borderColor: color.line,
-    backgroundColor: color.bg,
-    padding: space.lg,
   },
-  verdictBanner: { borderRadius: radius.sm + 2, paddingHorizontal: 12, paddingVertical: 10 },
+  detailChipKey: { fontSize: 11.5, color: color.textMuted, fontWeight: '600' },
+  detailChipVal: { fontSize: 12, color: color.text, fontWeight: '700' },
+  skelWrap: { gap: 9, paddingVertical: 6 },
+  skelLine: { height: 13, borderRadius: 6, backgroundColor: color.surface },
+  descBox: {
+    padding: space.lg,
+    borderRadius: radius.card,
+    backgroundColor: color.surface,
+  },
+  descText: { fontSize: 14.5, lineHeight: 22, color: color.text, letterSpacing: -0.2 },
+  descEmpty: { fontSize: 13, lineHeight: 19, color: color.textMuted },
+  analysisCard: {
+    padding: space.lg,
+    borderRadius: radius.card,
+    backgroundColor: color.bg,
+    borderWidth: 1,
+    borderColor: color.line,
+  },
+  verdictBanner: { paddingHorizontal: 12, paddingVertical: 10, borderRadius: radius.md, alignItems: 'center' },
   verdictText: { fontSize: 14, fontWeight: '700', letterSpacing: -0.2 },
   barWrap: { marginTop: 22 },
-  barTrack: { height: 8, borderRadius: 4, backgroundColor: '#ECEEF1', position: 'relative', justifyContent: 'center' },
+  barTrack: { height: 8, borderRadius: 4, backgroundColor: color.surface, position: 'relative', justifyContent: 'center' },
   barFill: { height: 8, borderRadius: 4, backgroundColor: '#D1D5DB' },
   medianTick: {
     position: 'absolute',
@@ -349,11 +553,25 @@ const s = StyleSheet.create({
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: color.line,
+    backgroundColor: color.bg,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
   },
-  subActionLabel: { fontSize: 10.5, fontWeight: '600', color: color.text },
+  subActionLabel: { fontSize: 10.5, fontWeight: '600', color: color.textSub },
+  wideSubBtn: {
+    height: 50,
+    paddingHorizontal: 18,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: color.lineStrong,
+    backgroundColor: color.bg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  wideSubText: { fontSize: 14.5, fontWeight: '700', color: color.text },
   ctaBtn: {
     flex: 1,
     height: 50,
@@ -365,5 +583,5 @@ const s = StyleSheet.create({
     gap: 7,
   },
   ctaDot: { width: 8, height: 8, borderRadius: 4 },
-  ctaText: { fontSize: 15.5, fontWeight: '700', color: '#FFFFFF', letterSpacing: -0.3 },
+  ctaText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF', letterSpacing: -0.2 },
 });
