@@ -36,6 +36,7 @@ export function platformStyle(site: string): PlatformStyle {
   if (site.includes('당근')) return { label: '당근', solid: '#FF6F0F', text: '#E65D00', soft: '#FFF3EC' };
   if (site.includes('번개')) return { label: '번개장터', solid: '#E52528', text: '#D31E21', soft: '#FEECEC' };
   if (site.includes('중고')) return { label: '중고나라', solid: '#00C471', text: '#009E5B', soft: '#E8FBF2' };
+  if (site.includes('쿠팡')) return { label: '쿠팡 반품', solid: '#0074E9', text: '#0062C4', soft: '#EBF4FF' };
   return { label: site || '마켓', solid: '#141418', text: '#374151', soft: '#F3F4F6' };
 }
 

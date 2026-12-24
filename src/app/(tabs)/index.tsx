@@ -177,6 +177,28 @@ export default function Home() {
         </View>
       ) : null}
 
+      {/* 쿠팡 반품마켓 바로가기 배너 */}
+      <Pressable
+        onPress={() =>
+          router.push({ pathname: '/search', params: { q: activeCat.query, tab: '쿠팡 반품' } })
+        }
+        style={({ pressed }) => [s.cpBanner, pressed && { opacity: 0.86 }]}
+      >
+        <View style={{ flex: 1 }}>
+          <View style={s.cpBannerHead}>
+            <Text style={s.cpBannerTitle}>쿠팡 반품마켓</Text>
+            <Text style={s.cpBannerTag}>반품·미개봉</Text>
+          </View>
+          <Text style={s.cpBannerSub} numberOfLines={1}>
+            ‘{activeCat.query}’ 쿠팡 반품 특가도 함께 비교해 보세요
+          </Text>
+        </View>
+        <View style={s.cpBannerBtn}>
+          <Text style={s.cpBannerBtnText}>보기</Text>
+          <Ionicons name="chevron-forward" size={13} color="#FFFFFF" />
+        </View>
+      </Pressable>
+
       {/* 섹션 헤더 & 한 줄 시세 요약 */}
       <View style={s.feedHead}>
         <View style={{ flex: 1 }}>
@@ -323,4 +345,39 @@ const s = StyleSheet.create({
   summaryBold: { fontWeight: '700', color: color.text },
   moreBtn: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: 2 },
   moreText: { fontSize: 13, fontWeight: '600', color: color.textSub },
+  cpBanner: {
+    marginHorizontal: space.lg,
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radius.card,
+    borderWidth: 1.5,
+    borderColor: color.lineStrong,
+    backgroundColor: color.bg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  cpBannerHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 3 },
+  cpBannerTitle: { fontSize: 14.5, fontWeight: '800', color: color.text, letterSpacing: -0.3 },
+  cpBannerTag: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: color.text,
+    backgroundColor: color.surface,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  cpBannerSub: { fontSize: 12.5, color: color.textSub },
+  cpBannerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: color.text,
+  },
+  cpBannerBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
 });
