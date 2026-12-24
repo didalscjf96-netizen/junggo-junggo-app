@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -9,9 +9,8 @@ import { color, radius, size, space, weight } from '@/lib/theme';
 import { man, won } from '@/lib/format';
 import { Button, Empty, Icon, ListItem, Option, Sheet, SwitchItem, T } from '@/components/ui';
 import { ListingCard } from '@/components/ListingCard';
-import { CoupangReturnFetcher } from '@/components/CoupangReturnFetcher';
 import { CoupangReturnSection } from '@/components/CoupangReturnSection';
-import type { CoupangReturnItem } from '@/lib/coupang';
+import { fetchCoupangReturns, type CoupangReturnResponse } from '@/lib/coupang';
 
 const SITES = ['전체', '당근', '번개장터', '중고나라', '쿠팡 반품'];
 const P2P_SITES = ['전체', '당근', '번개장터', '중고나라'];
@@ -29,13 +28,12 @@ export default function Search() {
   const [localOnly, setLocalOnly] = useState(false);
   const [sheet, setSheet] = useState(false);
 
-  // Coupang Return on-device fetch state (kept separate from P2P stats)
-  const [cpItems, setCpItems] = useState<CoupangReturnItem[]>([]);
+  // 쿠팡 반품 최저가: 서버 /api/coupang 에서 비동기로 받아요 (중고 3사 시세와 별도)
+  const [cpResult, setCpResult] = useState<CoupangReturnResponse | null>(null);
   const [cpLoading, setCpLoading] = useState(false);
-  const [cpLoadedQuery, setCpLoadedQuery] = useState('');
+  const cpSeq = React.useRef(0);
 
   const isCoupang = site === '쿠팡 반품';
-  const activeQuery = data?.q || String(q || '');
 
   useEffect(() => {
     if (tab === '쿠팡 반품') setSite('쿠팡 반품');
@@ -44,27 +42,21 @@ export default function Search() {
   const load = () => {
     setErr(null);
     setData(null);
-    setCpItems([]);
-    setCpLoadedQuery('');
+    setCpResult(null);
+    const cq = String(q || '').trim();
+    const seq = ++cpSeq.current;
+    if (cq) {
+      setCpLoading(true);
+      fetchCoupangReturns(cq).then((r) => {
+        if (seq !== cpSeq.current) return;
+        setCpResult(r);
+        setCpLoading(false);
+      });
+    } else setCpLoading(false);
     api.search(String(q || ''), loc).then(setData).catch((e) => setErr(e.message));
   };
   useEffect(load, [q, loc]);
 
-  useEffect(() => {
-    if (isCoupang && activeQuery.trim() && cpLoadedQuery !== activeQuery) {
-      setCpLoading(true);
-      setCpItems([]);
-    }
-  }, [isCoupang, activeQuery, cpLoadedQuery]);
-
-  const handleCpResult = useCallback(
-    (items: CoupangReturnItem[]) => {
-      setCpItems(items);
-      setCpLoading(false);
-      setCpLoadedQuery(activeQuery);
-    },
-    [activeQuery],
-  );
 
   // P2P 3-platform stats stay 100% pure
   const all = useMemo(() => (data ? analyze(data.items, data.q, { exact: !variants }) : null), [data, variants]);
@@ -137,7 +129,9 @@ export default function Search() {
               const on = site === x;
               return (
                 <Pressable key={x} onPress={() => setSite(x)} style={[s.siteChip, on && s.siteChipOn]}>
-                  <Text style={[s.siteChipText, on && s.siteChipTextOn]}>{x}</Text>
+                  <Text style={[s.siteChipText, on && s.siteChipTextOn]}>
+                    {x === '쿠팡 반품' && cpResult && !cpLoading ? x + ' ' + cpResult.items.length : x}
+                  </Text>
                 </Pressable>
               );
             })}
@@ -163,11 +157,6 @@ export default function Search() {
   return (
     <View style={s.screen}>
       <Stack.Screen options={{ title: String(q || '검색') }} />
-      <CoupangReturnFetcher
-        active={isCoupang && cpLoading && !!activeQuery.trim()}
-        query={activeQuery}
-        onResult={handleCpResult}
-      />
 
       {err ? (
         <Empty title="검색에 실패했어요" sub={err} action="다시 시도" onAction={load} />
@@ -181,7 +170,7 @@ export default function Search() {
           {header}
           <CoupangReturnSection
             query={data.q}
-            items={cpItems}
+            result={cpResult}
             loading={cpLoading}
             onSelectCategory={(catQ) =>
               router.replace({ pathname: '/search', params: { q: catQ, tab: '쿠팡 반품' } })

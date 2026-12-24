@@ -1,7 +1,8 @@
 import { Linking } from 'react-native';
+import { BASE } from '@/lib/api';
 
+export const COUPANG_SITE = '쿠팡 반품';
 export const COUPANG_LPTAG = 'AF6388109';
-export const COUPANG_PARTNER_FALLBACK = 'https://link.coupang.com/a/jJHyNvsIvc';
 export const COUPANG_DISCLOSURE =
   '이 활동은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다';
 
@@ -15,48 +16,71 @@ export const COUPANG_CATEGORIES = [
 
 export interface CoupangReturnItem {
   id: string;
+  site: string;
   title: string;
+  /** 반품 최저가 */
   price: number;
-  originalPrice?: number;
-  discountPct?: number;
-  grade: string;
-  image?: string;
-  productId?: string;
-  itemId?: string;
-  vendorItemId?: string;
+  newPrice?: number | null;
+  returnCount?: number | null;
+  image?: string | null;
+  productId: string;
+  itemId?: string | null;
+  vendorItemId?: string | null;
+  /** 상품별 쿠팡 파트너스 링크 (AFFSDP, lptag=AF6388109) */
   url: string;
-  partnerUrl: string;
+}
+
+export interface CoupangReturnResponse {
+  ok: boolean;
+  needsConfig?: boolean;
+  cached?: boolean;
+  updatedAt?: string;
+  items: CoupangReturnItem[];
+  message?: string;
+  disclosure?: string;
 }
 
 export function buildCoupangPartnerUrl(parts: {
-  productId?: string;
-  itemId?: string;
-  vendorItemId?: string;
-}): string {
-  if (parts.productId && /^\d+$/.test(parts.productId)) {
-    const qs = new URLSearchParams({
-      lptag: COUPANG_LPTAG,
-      pageKey: parts.productId,
-    });
-    if (parts.itemId && /^\d+$/.test(parts.itemId)) qs.set('itemId', parts.itemId);
-    if (parts.vendorItemId && /^\d+$/.test(parts.vendorItemId)) qs.set('vendorItemId', parts.vendorItemId);
-    return `https://link.coupang.com/re/AFFSDP?${qs.toString()}`;
-  }
-  return COUPANG_PARTNER_FALLBACK;
+  productId?: string | null;
+  itemId?: string | null;
+  vendorItemId?: string | null;
+}): string | null {
+  if (!parts.productId || !/^\d+$/.test(parts.productId)) return null;
+  let u = 'https://link.coupang.com/re/AFFSDP?lptag=' + COUPANG_LPTAG + '&pageKey=' + parts.productId;
+  if (parts.itemId && /^\d+$/.test(parts.itemId)) u += '&itemId=' + parts.itemId;
+  if (parts.vendorItemId && /^\d+$/.test(parts.vendorItemId)) u += '&vendorItemId=' + parts.vendorItemId;
+  return u;
 }
 
-export function buildCoupangReturnSearchUrl(query: string): string {
-  const q = query.trim() || '반품';
-  return `https://m.coupang.com/nm/search?q=${encodeURIComponent(q)}&offerCondition=RETURN&isUsed=true`;
-}
+const isPartnerUrl = (u?: string | null): u is string =>
+  !!u && /^https:\/\/link\.coupang\.com\/re\/AFFSDP\?lptag=AF6388109&pageKey=\d+/.test(u);
 
-export async function openCoupangPartnerUrl(url?: string): Promise<void> {
-  const target = url || COUPANG_PARTNER_FALLBACK;
+/** 서버(/api/coupang)가 쿠팡 반품 검색에서 '반품 최저가'가 있는 상품만 낮은 가격순으로 돌려줘요 */
+export async function fetchCoupangReturns(query: string, signal?: AbortSignal): Promise<CoupangReturnResponse> {
+  const q = query.trim();
+  if (!q) return { ok: true, items: [] };
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 65000);
+  if (signal) signal.addEventListener('abort', () => ctrl.abort());
   try {
-    await Linking.openURL(target);
+    const r = await fetch(BASE + '/api/coupang?q=' + encodeURIComponent(q), { signal: ctrl.signal });
+    const d = (await r.json()) as Partial<CoupangReturnResponse>;
+    const items = (Array.isArray(d.items) ? d.items : [])
+      .map((it) => {
+        const url = isPartnerUrl(it.url) ? it.url : buildCoupangPartnerUrl(it);
+        return url ? { ...it, url } : null;
+      })
+      .filter((it): it is CoupangReturnItem => !!it && Number(it.price) > 0)
+      .sort((a, b) => a.price - b.price);
+    return { ok: !!d.ok, needsConfig: !!d.needsConfig, cached: d.cached, updatedAt: d.updatedAt, items, message: d.message };
   } catch {
-    if (target !== COUPANG_PARTNER_FALLBACK) {
-      await Linking.openURL(COUPANG_PARTNER_FALLBACK).catch(() => {});
-    }
+    return { ok: false, items: [], message: '쿠팡 반품 검색을 지금 불러올 수 없어요' };
+  } finally {
+    clearTimeout(t);
   }
+}
+
+export async function openCoupangPartnerUrl(url?: string | null): Promise<void> {
+  if (!isPartnerUrl(url)) return;
+  await Linking.openURL(url).catch(() => {});
 }
