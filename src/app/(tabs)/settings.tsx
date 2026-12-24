@@ -12,8 +12,8 @@ const ROWS: [keyof Settings['notify'], string, string][] = [
   ['belowTarget', '목표가 이하 매물', '관심 물건이 목표가 이하로 올라오면'],
   ['belowMarket', '시세보다 싼 매물', '새 매물이 시세보다 정한 만큼 싸면'],
   ['newListing', '새 매물', '관심 물건에 새 매물이 올라오면'],
-  ['priceChange', '찜한 매물 가격 변동', '가격을 내리거나 올리면'],
-  ['status', '찜한 매물 상태', '예약중 · 판매완료 · 글 삭제'],
+  ['priceChange', '추적 중인 매물 가격 변동', '가격을 내리거나 올리면'],
+  ['status', '추적 중인 매물 상태', '예약중 · 판매완료 · 글 삭제'],
 ];
 
 export default function SettingsScreen() {
@@ -21,7 +21,7 @@ export default function SettingsScreen() {
   const pushText = !push ? '확인 중' : push.status === 'granted' ? '켜짐' : push.status === 'denied' ? '꺼짐' : push.status === 'unsupported' ? '지원 안 함' : '오류';
   const reset = () => {
     if (Platform.OS === 'web') { resetAll(); return; }
-    Alert.alert('추적 정보를 모두 지울까요?', '찜한 매물, 관심 물건, 알림 기록이 지워져요', [{ text: '취소', style: 'cancel' }, { text: '지우기', style: 'destructive', onPress: () => resetAll() }]);
+    Alert.alert('추적 정보를 모두 지울까요?', '추적 중인 매물, 전체 시세 추적, 알림 기록이 지워져요', [{ text: '취소', style: 'cancel' }, { text: '지우기', style: 'destructive', onPress: () => resetAll() }]);
   };
   return (
     <ScrollView style={s.screen} contentContainerStyle={{ paddingBottom: space.xl * 2 }}>

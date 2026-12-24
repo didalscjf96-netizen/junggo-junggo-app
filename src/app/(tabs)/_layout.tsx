@@ -40,8 +40,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="track"
         options={{
-          title: '찜·추적',
-          headerTitle: '찜 · 추적',
+          title: '추적',
+          headerTitle: '추적',
           tabBarIcon: ({ focused, color: c }) => <TrackTabIcon active={focused} tint={c as string} size={22} />,
         }}
       />

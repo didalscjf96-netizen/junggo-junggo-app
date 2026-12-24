@@ -165,7 +165,7 @@ export default function Home() {
             style={({ pressed }) => [s.quickPill, pressed && { backgroundColor: color.surfacePressed }]}
           >
             <Ionicons name="heart" size={13} color={color.heart} />
-            <Text style={s.quickPillText}>찜 {listings.length}</Text>
+            <Text style={s.quickPillText}>이 매물 추적 {listings.length}</Text>
           </Pressable>
           <Pressable
             onPress={() => router.push({ pathname: '/track', params: { tab: 'model' } })}

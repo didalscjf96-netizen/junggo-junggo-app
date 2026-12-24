@@ -25,7 +25,7 @@ export default function Track() {
       <Stack.Screen options={{}} />
       <View style={s.top}>
         <Segmented<Tab>
-          items={[{ key: 'listing', label: '찜한 매물 ' + listings.length }, { key: 'model', label: '관심 시세 ' + models.length }]}
+          items={[{ key: 'listing', label: '이 매물 추적 ' + listings.length }, { key: 'model', label: '전체 시세 추적 ' + models.length }]}
           value={tab}
           onChange={setTab}
         />
@@ -37,12 +37,15 @@ export default function Track() {
       <ScrollView contentContainerStyle={{ paddingBottom: space.xl * 2 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={color.text} />}>
         {tab === 'listing' ? (
           listings.length === 0 ? (
-            <Empty title="찜한 매물이 없어요" sub="매물 카드에서 하트를 누르면 가격·예약·판매완료를 알려드려요" />
+            <Empty title="추적 중인 매물이 없어요" sub="매물 상세에서 '이 매물 추적'을 누르면 그 매물의 가격·예약·판매완료를 알려드려요" />
           ) : listings.map((l) => {
             const x = listingState[l.id];
             const price = x?.price ?? l.price;
             const status = x?.status ?? l.status;
             const dead = status === '판매완료' || status === '삭제됨';
+            const tp = l.targetPrice ?? l.target ?? null;
+            const diff = price - l.price;
+            const pctDiff = l.price ? Math.round((price / l.price - 1) * 1000) / 10 : 0;
             return (
               <Row
                 key={l.id}
@@ -51,7 +54,19 @@ export default function Track() {
                 title={l.title}
                 price={won(price)}
                 priceExtra={<Delta now={price} prev={l.price} won />}
-                sub={[status, l.site, ago(l.addedAt) + ' 찜'].join(' · ')}
+                sub={[
+                  '추적 중',
+                  status,
+                  l.site,
+                  diff ? '시작가 ' + won(l.price) + ' 대비 ' + (diff < 0 ? '▼' : '▲') + Math.abs(diff).toLocaleString('ko-KR') + '원 (' + (pctDiff > 0 ? '+' : '') + pctDiff + '%)' : '시작가 ' + won(l.price),
+                ].join(' · ')}
+                right={
+                  tp ? (
+                    <View style={[s.tpBadge, price > 0 && price <= tp && s.tpBadgeHit]}>
+                      <T v="caption" style={price > 0 && price <= tp ? { color: color.deal, fontWeight: '700' } : undefined}>목표 {won(tp)}</T>
+                    </View>
+                  ) : null
+                }
                 onPress={() =>
                   openListingDetail({
                     listing: {
@@ -61,7 +76,7 @@ export default function Track() {
                       status,
                       image: l.image,
                       posted: null,
-                      posted_rel: ago(l.addedAt) + ' 찜',
+                      posted_rel: ago(l.addedAt) + ' 추적 시작',
                       url: l.url,
                     },
                     q: l.q,
@@ -72,7 +87,7 @@ export default function Track() {
             );
           })
         ) : models.length === 0 ? (
-          <Empty title="추적 중인 관심 물건이 없어요" sub="모델·지역·목표가를 정하면 시세를 기록하고 싸게 뜨면 알려드려요" action="관심 물건 추가" onAction={() => router.push('/track/new')} />
+          <Empty title="전체 시세 추적 중인 물건이 없어요" sub="모델·지역·목표가를 정하면 그 물건 전체의 시세를 기록하고 싸게 뜨면 알려드려요" action="전체 시세 추적 추가" onAction={() => router.push('/track/new')} />
         ) : models.map((m) => {
           const st = modelState[m.id];
           const h = localHistory[m.id] || [];
@@ -98,5 +113,7 @@ export default function Track() {
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
   top: { paddingHorizontal: space.xl, paddingTop: space.sm },
+  tpBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: color.line, backgroundColor: color.bg },
+  tpBadgeHit: { borderColor: color.deal, backgroundColor: color.dealSoft },
   meta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: space.xl + space.lg, marginTop: space.xs },
 });

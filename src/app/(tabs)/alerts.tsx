@@ -10,6 +10,7 @@ import { openListingDetail } from '@/lib/listingNav';
 
 const ICON: Record<WatchEvent['kind'], React.ComponentProps<typeof Icon>['name']> = {
   new_listing: 'sparkles-outline',
+  listing_below_target: 'flag-outline',
   below_target: 'flag-outline',
   below_market: 'trending-down-outline',
   price_drop: 'trending-down-outline',
@@ -28,7 +29,7 @@ export default function Alerts() {
       style={s.screen}
       data={events}
       keyExtractor={(e) => e.id}
-      ListEmptyComponent={<Empty title="아직 알림이 없어요" sub="새 매물이 뜨거나 찜한 매물이 바뀌면 여기에 쌓여요" />}
+      ListEmptyComponent={<Empty title="아직 알림이 없어요" sub="새 매물이 뜨거나 추적 중인 매물이 바뀌면 여기에 쌓여요" />}
       renderItem={({ item: e }) => {
         const unread = e.at > lastSeenEventAt;
         return (
@@ -57,7 +58,7 @@ export default function Alerts() {
               <Icon name={ICON[e.kind]} size={size.iconSm} tint={unread ? '#FFFFFF' : color.textSub} />
             </View>
             <View style={{ flex: 1 }}>
-              <T v="caption">{EVENT_TEXT[e.kind]} · {ago(e.at)}</T>
+              <T v="caption">{e.kind === 'listing_below_target' ? '이 매물 추적 · 목표가 이하' : EVENT_TEXT[e.kind]} · {ago(e.at)}</T>
               <T v="body2" numberOfLines={1} style={{ marginTop: space.xs / 2 }}>{e.title}</T>
               <T v="caption" numberOfLines={1}>{eventBody(e).replace(e.title + ' · ', '')}</T>
             </View>

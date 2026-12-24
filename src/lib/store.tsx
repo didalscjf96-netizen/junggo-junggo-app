@@ -21,6 +21,9 @@ export interface ListingState {
   price: number;
   status: string;
   history: { t: number; price: number; status: string }[];
+  /** 마지막으로 목표가 이하 알림을 보낸 가격 (같은 가격·더 높은 가격으로 다시 알리지 않아요) */
+  targetAlertedPrice?: number | null;
+  targetSet?: number | null;
 }
 export interface Settings {
   notify: { newListing: boolean; belowTarget: boolean; belowMarket: boolean; priceChange: boolean; status: boolean };
@@ -66,6 +69,11 @@ interface Ctx extends Persisted {
   isWatched(url: string): boolean;
   removeListing(id: string): void;
   setListingTarget(id: string, target: number | null): void;
+  /** 이 매물 추적 목표가 설정·해제 (서버 /api/watch/items 로 함께 맞춰져요) */
+  setListingTargetPrice(id: string, targetPrice: number | null): void;
+  /** 이 매물 추적 시작(이미 추적 중이면 그대로). 추적 id 를 돌려줘요 */
+  startListingWatch(it: Listing, q?: string): string;
+  listingWatchOf(url: string): ListingWatch | undefined;
   refreshAll(): Promise<void>;
   refreshModel(id: string): Promise<void>;
   markEventsSeen(): void;
@@ -102,6 +110,7 @@ const statusKind = (from: string, to: string): WatchEvent['kind'] | null => {
 
 export const EVENT_TEXT: Record<WatchEvent['kind'], string> = {
   new_listing: '새 매물',
+  listing_below_target: '목표가 이하',
   below_target: '목표가 이하',
   below_market: '시세보다 쌈',
   price_drop: '가격 내림',
@@ -137,12 +146,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [s, ready]);
 
   // 추적 목록이 바뀌면 서버와 맞춰요(실패해도 앱은 계속 동작).
-  const itemsSig = JSON.stringify([s.models, s.listings.map((l) => [l.id, l.target]), s.settings]);
+  const itemsSig = JSON.stringify([s.models, s.listings.map((l) => [l.id, l.targetPrice ?? l.target ?? null]), s.settings]);
   useEffect(() => {
     if (!ready) return;
     const t = setTimeout(() => {
       const items: WatchItem[] = [...ref.current.models, ...ref.current.listings];
-      api.putItems(ref.current.deviceId, items, { notify: ref.current.settings.notify, region: ref.current.settings.region?.id || null }).catch(() => {});
+      api.putItems(ref.current.deviceId, items.map((x) => (x.type === 'listing' ? { ...x, targetPrice: x.targetPrice ?? x.target ?? null, target: x.targetPrice ?? x.target ?? null } : x)), { notify: ref.current.settings.notify, region: ref.current.settings.region?.id || null }).catch(() => {});
     }, 1200);
     return () => clearTimeout(t);
   }, [itemsSig, ready]);
@@ -203,7 +212,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     });
 
   const setListingTarget = (id: string, target: number | null) =>
-    update((p) => ({ ...p, listings: p.listings.map((l) => (l.id === id ? { ...l, target } : l)) }));
+    update((p) => ({ ...p, listings: p.listings.map((l) => (l.id === id ? { ...l, target, targetPrice: target } : l)) }));
+  const setListingTargetPrice = setListingTarget;
+
+  const listingWatchOf = (url: string) => s.listings.find((l) => l.url === url);
+
+  const startListingWatch = (it: Listing, q?: string) => {
+    const ex = ref.current.listings.find((l) => l.url === it.url);
+    if (ex) return ex.id;
+    toggleListing(it, q);
+    return ref.current.listings.find((l) => l.url === it.url)?.id || '';
+  };
 
   /** 관심 물건 한 개를 실시간 검색으로 갱신하고 새 매물·싼 매물을 찾아요. */
   const checkModel = async (m: ModelWatch, p: Persisted, events: WatchEvent[]) => {
@@ -237,16 +256,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const status = cur.status || prev.status;
     if (price < prev.price) events.push({ id: uid(), at: now, kind: l.target && price <= l.target ? 'below_target' : 'price_drop', watchId: l.id, title: l.title, price, prev: prev.price, url: l.url, site: l.site });
     else if (price > prev.price) events.push({ id: uid(), at: now, kind: 'price_up', watchId: l.id, title: l.title, price, prev: prev.price, url: l.url, site: l.site });
+    // 이 매물 목표가: 현재가가 목표가 이하이고, 이 가격(또는 더 낮은 가격)으로 아직 알리지 않았을 때만 한 번
+    const tp = l.targetPrice ?? l.target ?? null;
+    let alerted = prev.targetAlertedPrice ?? null;
+    let targetSet = prev.targetSet ?? null;
+    if (!tp) { alerted = null; targetSet = null; }
+    else if (targetSet !== tp) { alerted = null; targetSet = tp; }
+    if (tp && price > 0 && status !== '판매완료' && status !== '삭제됨') {
+      if (price <= tp) {
+        if (alerted == null || price < alerted) {
+          events.push({ id: uid(), at: now, kind: 'listing_below_target', watchId: l.id, title: l.title, price, prev: prev.price !== price ? prev.price : undefined, target: tp, targetPrice: tp, url: l.url, site: l.site });
+          alerted = price;
+        }
+      } else alerted = null;
+    }
     const k = statusKind(prev.status, status);
     if (k) events.push({ id: uid(), at: now, kind: k, watchId: l.id, title: l.title, price, url: l.url, site: l.site });
     const changed = price !== prev.price || status !== prev.status;
-    p.listingState = { ...p.listingState, [l.id]: { at: now, price, status, history: changed ? [...prev.history, { t: now, price, status }].slice(-100) : prev.history } };
+    p.listingState = { ...p.listingState, [l.id]: { at: now, price, status, history: changed ? [...prev.history, { t: now, price, status }].slice(-100) : prev.history, targetAlertedPrice: alerted, targetSet } };
   };
 
   const notifyEvents = async (evs: WatchEvent[], st: Settings) => {
     const allow = (k: WatchEvent['kind']) =>
       k === 'new_listing' ? st.notify.newListing
-        : k === 'below_target' ? st.notify.belowTarget
+        : k === 'below_target' || k === 'listing_below_target' ? st.notify.belowTarget
         : k === 'below_market' ? st.notify.belowMarket
         : k === 'price_drop' || k === 'price_up' ? st.notify.priceChange
         : st.notify.status;
@@ -267,6 +300,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       events.push({ id: e.id || uid(), at: typeof e.at === 'number' ? e.at : Date.now(), kind: e.kind, watchId: x.id, title: e.title || '', price: e.price, prev: e.prev, url: e.url, site: e.site });
     }
     for (const x of server) if (x.type === 'model' && x.history?.length) p.localHistory = { ...p.localHistory, [x.id]: x.history };
+    // 서버가 기록한 이 매물 가격·상태 히스토리를 앱 기록과 합쳐요(같은 시각은 하나로).
+    for (const x of server) {
+      const hs = (x as any).history as { t: number; price: number; status?: string }[] | undefined;
+      const l = base.listings.find((y) => y.id === x.id);
+      if (!l || x.type !== 'listing' || !Array.isArray(hs) || !hs.length) continue;
+      const cur = p.listingState[l.id] || { at: l.addedAt, price: l.price, status: l.status, history: [{ t: l.addedAt, price: l.price, status: l.status }] };
+      const ko = (st?: string) => ({ selling: '판매중', reserved: '예약중', sold: '판매완료', deleted: '삭제됨' } as Record<string, string>)[st || ''] || st || '판매중';
+      const all = [...cur.history, ...hs.filter((h) => h && h.t && h.price >= 0).map((h) => ({ t: +h.t, price: +h.price || 0, status: ko(h.status) }))].sort((a, b) => a.t - b.t);
+      const merged: typeof all = [];
+      for (const h of all) { const last = merged[merged.length - 1]; if (last && (Math.abs(last.t - h.t) < 60 * 1000 || (last.price === h.price && last.status === h.status))) { if (Math.abs(last.t - h.t) < 60 * 1000) merged[merged.length - 1] = h; continue; } merged.push(h); }
+      p.listingState = { ...p.listingState, [l.id]: { ...cur, history: merged.slice(-100) } };
+    }
 
     const models = base.models.filter((m) => !only || m.id === only);
     const searched = new Map<string, Listing[]>();
@@ -333,6 +378,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     isWatched,
     removeListing,
     setListingTarget,
+    setListingTargetPrice,
+    startListingWatch,
+    listingWatchOf,
     refreshAll,
     refreshModel,
     markEventsSeen: () => update((p) => ({ ...p, lastSeenEventAt: Date.now() })),
@@ -350,20 +398,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
 export function eventTitle(e: WatchEvent): string {
   switch (e.kind) {
+    case 'listing_below_target': return '🎯 추적 중인 매물이 목표가 이하로 내려갔어요';
     case 'below_target': return '🎯 목표가 이하 매물: ' + e.title;
     case 'below_market': return '💙 시세보다 싼 매물: ' + e.title;
     case 'new_listing': return '🆕 새 매물: ' + e.title;
-    case 'price_drop': return '⬇️ 찜한 매물 가격 내림';
-    case 'price_up': return '⬆️ 찜한 매물 가격 올림';
-    case 'reserved': return '⏳ 찜한 매물이 예약중이에요';
-    case 'sold': return '✅ 찜한 매물이 팔렸어요';
-    case 'deleted': return '🗑️ 찜한 매물 글이 지워졌어요';
-    case 'relisted': return '🔁 찜한 매물이 다시 판매중이에요';
+    case 'price_drop': return '⬇️ 추적 중인 매물 가격 내림';
+    case 'price_up': return '⬆️ 추적 중인 매물 가격 올림';
+    case 'reserved': return '⏳ 추적 중인 매물이 예약중이에요';
+    case 'sold': return '✅ 추적 중인 매물이 팔렸어요';
+    case 'deleted': return '🗑️ 추적 중인 매물 글이 지워졌어요';
+    case 'relisted': return '🔁 추적 중인 매물이 다시 판매중이에요';
   }
 }
 
 export function eventBody(e: WatchEvent): string {
   switch (e.kind) {
+    case 'listing_below_target': return e.title + ' · ' + won(e.price) + ' (목표 ' + won(e.target ?? e.targetPrice) + ')';
     case 'below_target': return won(e.price) + ' (목표 ' + won(e.prev) + ')' + (e.site ? ' · ' + e.site : '');
     case 'below_market': return won(e.price) + ' · 시세 ' + man(e.prev) + '원보다 ' + Math.round((1 - (e.price || 0) / (e.prev || 1)) * 100) + '% 싸요';
     case 'new_listing': return (e.prev || 1) + '건 새로 올라왔어요' + (e.price ? ' · 최저 ' + won(e.price) : '');

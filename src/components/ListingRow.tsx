@@ -30,7 +30,7 @@ export function ListingRow({ it, q, isNew, stats }: { it: Listing; q?: string; i
       price={won(it.price)}
       sub={sub}
       onPress={() => openListingDetail({ listing: it, q, stats })}
-      right={<IconButton name={on ? 'heart' : 'heart-outline'} tint={on ? color.heart : color.textMuted} label={on ? '찜 해제' : '찜하기'} onPress={() => toggleListing(it, q)} />}
+      right={<IconButton name={on ? 'heart' : 'heart-outline'} tint={on ? color.heart : color.textMuted} label={on ? '이 매물 추적 해제' : '이 매물 추적'} onPress={() => toggleListing(it, q)} />}
     />
   );
 }

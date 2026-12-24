@@ -174,6 +174,8 @@ export interface ListingWatch {
   q?: string;
   /** 이 가격 이하로 내려가면 알림 */
   target?: number | null;
+  /** 목표가 (서버는 target·targetPrice 둘 다 받아요) */
+  targetPrice?: number | null;
   addedAt: number;
 }
 
@@ -181,7 +183,9 @@ export type WatchItem = ModelWatch | ListingWatch;
 
 export type WatchEventKind =
   | 'new_listing' | 'below_target' | 'below_market'
-  | 'price_drop' | 'price_up' | 'reserved' | 'sold' | 'deleted' | 'relisted';
+  | 'price_drop' | 'price_up' | 'reserved' | 'sold' | 'deleted' | 'relisted'
+  /** 이 매물 추적: 추적 중인 매물 가격이 목표가 이하로 내려감 */
+  | 'listing_below_target';
 
 export interface WatchEvent {
   id: string;
@@ -193,7 +197,14 @@ export interface WatchEvent {
   prev?: number;
   url?: string;
   site?: string;
+  /** 목표가 (listing_below_target · 모델 below_target) */
+  target?: number;
+  targetPrice?: number;
+  label?: string;
 }
+
+/** 이 매물 추적의 가격·상태 기록 한 점 */
+export interface ListingHistoryPoint { t: number; price: number; status: string }
 
 export interface HistoryPoint { t: number; median: number; min: number; count: number }
 
@@ -205,7 +216,15 @@ export interface ServerWatchState {
   current?: { price?: number; status?: string; median?: number; min?: number; count?: number };
   events?: Partial<WatchEvent>[];
   history?: HistoryPoint[];
+  targetPrice?: number | null;
+  target?: number | null;
+  currentPrice?: number;
+  status?: string;
+  targetReached?: boolean;
 }
+
+/** 서버 목록 항목의 이 매물 기록 (listing 항목만) */
+export type ServerListingHistory = ListingHistoryPoint[];
 
 /**
  * POST /api/watch/register {deviceId, platform:'ios', push:{type:'apns', token, env, bundleId}}

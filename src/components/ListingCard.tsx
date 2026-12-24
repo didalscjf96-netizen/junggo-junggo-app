@@ -62,7 +62,7 @@ export function ListingCard({ it, q, stats, isNew }: ListingCardProps) {
             toggleListing(it, q);
           }}
           hitSlop={8}
-          accessibilityLabel={saved ? '찜 해제' : '찜하기'}
+          accessibilityLabel={saved ? '이 매물 추적 해제' : '이 매물 추적'}
           style={s.heartBtn}
         >
           <Ionicons name={saved ? 'heart' : 'heart-outline'} size={17} color={saved ? color.heart : color.text} />
