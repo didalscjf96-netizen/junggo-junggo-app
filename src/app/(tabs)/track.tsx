@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useStore } from '@/lib/store';
 import { color, radius, space, useTheme } from '@/lib/theme';
@@ -9,7 +9,7 @@ import { Delta, Empty, Icon, IconButton, Row, Segmented, T } from '@/components/
 import { Sparkline } from '@/components/Chart';
 import { openListingDetail } from '@/lib/listingNav';
 
-type Tab = 'listing' | 'model';
+type Tab = 'listing' | 'model' | 'recent';
 
 export default function Track() {
   const p = useLocalSearchParams<{ tab?: string }>();
@@ -27,11 +27,13 @@ export default function Track() {
     toggleModelAlertPaused,
     removeListing,
     removeModel,
+    recentListings,
+    clearRecentListings,
     showToast,
   } = useStore();
   const { colors } = useTheme();
-  const [tab, setTab] = useState<Tab>(p.tab === 'model' ? 'model' : 'listing');
-  useEffect(() => { if (p.tab === 'model' || p.tab === 'listing') setTab(p.tab); }, [p.tab]);
+  const [tab, setTab] = useState<Tab>(p.tab === 'model' ? 'model' : p.tab === 'recent' ? 'recent' : 'listing');
+  useEffect(() => { if (p.tab === 'model' || p.tab === 'listing' || p.tab === 'recent') setTab(p.tab); }, [p.tab]);
 
   useFocusEffect(useCallback(() => {
     if ((models.length || listings.length) && Date.now() - lastRefresh > 10 * 60 * 1000) refreshAll();
@@ -55,7 +57,11 @@ export default function Track() {
       <Stack.Screen options={{}} />
       <View style={s.top}>
         <Segmented<Tab>
-          items={[{ key: 'listing', label: '이 매물 추적 ' + listings.length }, { key: 'model', label: '전체 시세 추적 ' + models.length }]}
+          items={[
+            { key: 'listing', label: '이 매물 ' + listings.length },
+            { key: 'model', label: '전체 시세 ' + models.length },
+            { key: 'recent', label: '최근 본 ' + recentListings.length },
+          ]}
           value={tab}
           onChange={setTab}
         />
@@ -153,6 +159,46 @@ export default function Track() {
               </View>
             );
           })
+        ) : tab === 'recent' ? (
+          recentListings.length === 0 ? (
+            <Empty title="최근 본 매물이 없어요" sub="매물 상세를 열면 여기에 모여요" />
+          ) : (
+            <>
+              <View style={s.recentHead}>
+                <Text style={[s.recentHeadText, { color: colors.textSub }]}>최근 본 매물 {recentListings.length}개</Text>
+                <Pressable
+                  onPress={() => {
+                    tapLight();
+                    clearRecentListings();
+                    showToast('최근 본 매물을 비웠어요');
+                  }}
+                  hitSlop={8}
+                >
+                  <Text style={[s.recentClear, { color: colors.textMuted }]}>비우기</Text>
+                </Pressable>
+              </View>
+              {recentListings.map((item) => (
+                <Pressable
+                  key={item.url}
+                  onPress={() => {
+                    tapLight();
+                    openListingDetail({ listing: item });
+                  }}
+                  style={({ pressed }) => [s.recentRow, { borderBottomColor: colors.line }, pressed && { opacity: 0.8 }]}
+                >
+                  {item.image ? (
+                    <Image source={{ uri: item.image }} style={[s.recentThumb, { backgroundColor: colors.surface }]} />
+                  ) : (
+                    <View style={[s.recentThumb, { backgroundColor: colors.surface }]} />
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={[s.recentTitle, { color: colors.text }]} numberOfLines={2}>{item.title}</Text>
+                    <Text style={[s.recentPrice, { color: colors.text }]}>{won(item.price)}</Text>
+                  </View>
+                </Pressable>
+              ))}
+            </>
+          )
         ) : models.length === 0 ? (
           <Empty title="전체 시세 추적 중인 물건이 없어요" sub="모델·지역·목표가를 정하면 그 물건 전체의 시세를 기록하고 싸게 뜨면 알려드려요" action="전체 시세 추적 추가" onAction={() => router.push('/track/new')} />
         ) : models.map((m) => {
@@ -239,4 +285,11 @@ const s = StyleSheet.create({
   actBtnMuted: { backgroundColor: color.surface },
   actBtnDanger: { borderColor: '#F2C6CA' },
   actBtnText: { fontSize: 12, fontWeight: '700', color: color.text },
+  recentHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xl, paddingTop: space.sm, paddingBottom: space.sm },
+  recentHeadText: { fontSize: 12.5, fontWeight: '600' },
+  recentClear: { fontSize: 12.5, fontWeight: '500' },
+  recentRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: space.xl, paddingVertical: 12, borderBottomWidth: 1 },
+  recentThumb: { width: 56, height: 56, borderRadius: 10 },
+  recentTitle: { fontSize: 14, lineHeight: 19, fontWeight: '600' },
+  recentPrice: { fontSize: 14, fontWeight: '800', marginTop: 3 },
 });

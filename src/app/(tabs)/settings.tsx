@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import Constants from 'expo-constants';
 import { useStore } from '@/lib/store';
+import { pushErrorHint } from '@/lib/push';
 import { DEFAULT_ALERT_PREFS, PRIVACY_URL, TERMS_URL, SITE, type AlertPrefs } from '@/lib/api';
 import { radius, space, useTheme, type ThemeMode } from '@/lib/theme';
 import { tapLight, tapSelect, tapWarning } from '@/lib/haptics';
@@ -68,6 +69,24 @@ export default function SettingsScreen() {
         : push.status === 'unsupported'
           ? '지원 안 함'
           : '오류';
+  const pushSub =
+    push?.status === 'error'
+      ? (push.permission === 'granted' ? '알림 권한은 허용됐지만 기기 등록이 안 됐어요 · ' : '') + pushErrorHint(push.message)
+      : push?.status === 'denied'
+        ? '알림이 꺼져 있어요 눌러서 설정에서 켤 수 있어요'
+        : undefined;
+
+  const onPushPress = async () => {
+    if (push?.status === 'denied') {
+      Linking.openSettings();
+      return;
+    }
+    if (push?.status === 'error') showToast('푸시 알림을 다시 확인하고 있어요');
+    const r = await enablePush();
+    if (r.status === 'granted') showToast('푸시 알림이 켜졌어요');
+    else if (r.status === 'denied') showToast('푸시 알림이 꺼져 있어요');
+    else if (r.status === 'error') showToast(pushErrorHint(r.message));
+  };
 
   const reset = () => {
     const doReset = () => {
@@ -93,7 +112,7 @@ export default function SettingsScreen() {
   };
 
   const curDropId = DROP_CHIPS.find((c) => c.won === ap.minDropWon && c.pct === ap.minDropPct)?.id || 'all';
-  const version = Constants.expoConfig?.version || '1.0.6';
+  const version = Constants.expoConfig?.version || '1.0.7';
 
   return (
     <ScrollView style={[s.screen, { backgroundColor: colors.bg }]} contentContainerStyle={{ paddingBottom: space.xl * 2 }}>
@@ -118,7 +137,8 @@ export default function SettingsScreen() {
         icon="notifications-outline"
         title="푸시 알림 권한"
         value={pushText}
-        onPress={() => (push?.status === 'denied' ? Linking.openSettings() : enablePush())}
+        sub={pushSub}
+        onPress={onPushPress}
       />
       <SwitchItem
         title="전체 알림 받기"

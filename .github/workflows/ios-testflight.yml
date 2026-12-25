@@ -80,10 +80,16 @@ jobs:
             -archivePath "$RUNNER_TEMP/JunggoJunggo.xcarchive" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
             | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|warning: .*sign|ARCHIVE (SUCCEEDED|FAILED)" || true
           test -d "$RUNNER_TEMP/JunggoJunggo.xcarchive" || { tail -80 "$RUNNER_TEMP/archive.log"; exit 1; }
+          APP=$(ls -d "$RUNNER_TEMP"/JunggoJunggo.xcarchive/Products/Applications/*.app | head -1)
+          echo "archived app: $APP"
+          codesign -d --entitlements :- "$APP" || echo "archive app is not signed yet"
+          if [ -f "$APP/JunggoJunggo.entitlements" ]; then echo "bundled entitlements file present"; fi
+          ENT=$(find ios -name '*.entitlements' | head -1)
+          echo "source entitlements: $ENT"
+          cat "$ENT" || true
 
       - name: Export (and upload to TestFlight)
         run: |
@@ -96,6 +102,36 @@ jobs:
             -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
           echo "build number: $IOS_BUILD_NUMBER, destination: $DEST"
+
+
+      - name: Verify signed entitlements (aps-environment)
+        run: |
+          IPA=$(ls "$RUNNER_TEMP"/export/*.ipa 2>/dev/null | head -1 || true)
+          if [ -z "$IPA" ]; then
+            echo "::error::Exported .ipa not found, cannot verify aps-environment"
+            ls -la "$RUNNER_TEMP/export" || true
+            exit 1
+          fi
+          rm -rf "$RUNNER_TEMP/ipa-check"
+          mkdir -p "$RUNNER_TEMP/ipa-check"
+          unzip -q "$IPA" -d "$RUNNER_TEMP/ipa-check"
+          APP=$(ls -d "$RUNNER_TEMP"/ipa-check/Payload/*.app | head -1)
+          echo "signed app: $APP"
+          codesign -d --entitlements :- "$APP" | tee "$RUNNER_TEMP/signed-entitlements.plist"
+          if ! grep -q "aps-environment" "$RUNNER_TEMP/signed-entitlements.plist"; then
+            echo "::error::aps-environment is missing from the signed app entitlements"
+            exit 1
+          fi
+          if ! grep -A1 "aps-environment" "$RUNNER_TEMP/signed-entitlements.plist" | grep -q "production"; then
+            echo "::error::aps-environment is present but not production"
+            exit 1
+          fi
+          echo "aps-environment production is present in the signed app"
+          if [ -f "$APP/embedded.mobileprovision" ]; then
+            security cms -D -i "$APP/embedded.mobileprovision" > "$RUNNER_TEMP/embedded-profile.plist"
+            echo "embedded profile entitlements:"
+            /usr/libexec/PlistBuddy -c 'Print :Entitlements' "$RUNNER_TEMP/embedded-profile.plist" || true
+          fi
 
       - name: Save .ipa
         if: ${{ !inputs.upload }}

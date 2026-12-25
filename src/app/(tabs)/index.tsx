@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -7,24 +7,11 @@ import * as api from '@/lib/api';
 import { pickHomeDeals } from '@/lib/market';
 import { useStore } from '@/lib/store';
 import { waitRegion } from '@/lib/pick';
-import { openListingDetail } from '@/lib/listingNav';
 import { radius, space, useTheme } from '@/lib/theme';
-import { won } from '@/lib/format';
 import { tapLight, tapSelect } from '@/lib/haptics';
 import { Field } from '@/components/ui';
 import { ListingGrid, ListingGridSkeleton } from '@/components/ListingCard';
 import { CharacterMark } from '@/components/Icons';
-
-const POPULAR_KEYWORDS = [
-  '아이폰 16',
-  '맥북 에어',
-  '에어팟 프로',
-  '아이패드',
-  '닌텐도 스위치',
-  '다이슨',
-  '플레이스테이션 5',
-  '갤럭시 S25',
-];
 
 const RANDOM_POOL = [
   '아이폰 16',
@@ -45,16 +32,12 @@ function pickRandomItem(exclude?: string): string {
 export default function Home() {
   const insets = useSafeAreaInsets();
   const {
-    models,
-    listings,
     settings,
     setSettings,
     recentSearches,
     removeRecentSearch,
     clearRecentSearches,
     addRecentSearch,
-    recentListings,
-    clearRecentListings,
     showToast,
   } = useStore();
   const { colors, isDark } = useTheme();
@@ -199,27 +182,6 @@ export default function Home() {
               }
             />
           </View>
-
-          {/* 인기 검색어 칩 */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={s.chipRow}
-          >
-            {POPULAR_KEYWORDS.map((kw) => (
-              <Pressable
-                key={kw}
-                onPress={() => go(kw)}
-                style={({ pressed }) => [
-                  s.popChip,
-                  { backgroundColor: colors.surface, borderColor: colors.line },
-                  pressed && { backgroundColor: colors.surfacePressed },
-                ]}
-              >
-                <Text style={[s.popChipText, { color: colors.text }]}>{kw}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
         </View>
 
         {/* 최근 검색어 (있을 때만 표시) */}
@@ -262,83 +224,6 @@ export default function Home() {
             </ScrollView>
           </View>
         ) : null}
-
-        {/* 최근 본 매물 (있을 때만 표시) */}
-        {recentListings.length > 0 ? (
-          <View style={s.stripSection}>
-            <View style={s.stripHead}>
-              <Text style={[s.stripTitle, { color: colors.text }]}>최근 본 매물</Text>
-              <Pressable
-                onPress={() => {
-                  tapLight();
-                  clearRecentListings();
-                  showToast('최근 본 매물을 비웠어요');
-                }}
-                hitSlop={8}
-              >
-                <Text style={[s.stripAction, { color: colors.textMuted }]}>비우기</Text>
-              </Pressable>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recentListRow}>
-              {recentListings.slice(0, 12).map((item) => (
-                <Pressable
-                  key={item.url}
-                  onPress={() => {
-                    tapLight();
-                    openListingDetail({ listing: item });
-                  }}
-                  style={({ pressed }) => [
-                    s.recentCard,
-                    { backgroundColor: colors.card, borderColor: colors.line },
-                    pressed && { opacity: 0.85 },
-                  ]}
-                >
-                  {item.image ? (
-                    <Image source={{ uri: item.image }} style={[s.recentThumb, { backgroundColor: colors.surface }]} />
-                  ) : (
-                    <View style={[s.recentThumb, s.recentThumbEmpty, { backgroundColor: colors.surface }]}>
-                      <Ionicons name="image-outline" size={20} color={colors.textMuted} />
-                    </View>
-                  )}
-                  <Text style={[s.recentTitle, { color: colors.text }]} numberOfLines={1}>
-                    {item.title}
-                  </Text>
-                  <Text style={[s.recentPrice, { color: colors.text }]} numberOfLines={1}>
-                    {won(item.price)}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-        ) : null}
-
-        {/* 추적 요약 2개 필 */}
-        <View style={s.trackPillsRow}>
-          <Pressable
-            onPress={() => { tapLight(); router.push('/track'); }}
-            style={({ pressed }) => [
-              s.trackPill,
-              { backgroundColor: colors.surface, borderColor: colors.line },
-              pressed && { opacity: 0.82 },
-            ]}
-          >
-            <Ionicons name="heart-outline" size={15} color={colors.text} />
-            <Text style={[s.trackPillLabel, { color: colors.textSub }]}>이 매물 추적</Text>
-            <Text style={[s.trackPillCount, { color: colors.text }]}>{listings.length}</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => { tapLight(); router.push('/track'); }}
-            style={({ pressed }) => [
-              s.trackPill,
-              { backgroundColor: colors.surface, borderColor: colors.line },
-              pressed && { opacity: 0.82 },
-            ]}
-          >
-            <Ionicons name="pulse-outline" size={15} color={colors.text} />
-            <Text style={[s.trackPillLabel, { color: colors.textSub }]}>전체 시세 추적</Text>
-            <Text style={[s.trackPillCount, { color: colors.text }]}>{models.length}</Text>
-          </Pressable>
-        </View>
 
         {/* 하단 섹션 — 오늘의 랜덤 꿀매물 4개 */}
         <View style={[s.dealSection, { borderTopColor: colors.line }]}>

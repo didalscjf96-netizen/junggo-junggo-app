@@ -35,7 +35,7 @@ export function CoupangReturnSection({ query, result, loading, onSelectCategory 
     ? '쿠팡 반품 검색은 준비 중이에요'
     : result && !result.ok
       ? '쿠팡 반품 검색을 지금 불러올 수 없어요'
-      : '‘' + query + '’ 반품 최저가가 표시된 쿠팡 상품이 없어요';
+      : '지금 조건에 맞는 쿠팡 반품 본품 매물이 없어요';
 
   return (
     <View style={s.wrap}>

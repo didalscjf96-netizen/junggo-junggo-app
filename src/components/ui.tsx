@@ -127,12 +127,15 @@ export function SectionHeader({ title, action, onAction }: { title: string; acti
   );
 }
 
-export function ListItem({ title, value, onPress, icon, right }: { title: string; value?: string; onPress?: () => void; icon?: IconName; right?: React.ReactNode }) {
+export function ListItem({ title, sub, value, onPress, icon, right }: { title: string; sub?: string; value?: string; onPress?: () => void; icon?: IconName; right?: React.ReactNode }) {
   const { colors } = useTheme();
   return (
     <Pressable onPress={onPress ? () => { tapLight(); onPress(); } : undefined} disabled={!onPress} style={({ pressed }) => [s.item, pressed && { backgroundColor: colors.surface }]}>
       {icon ? <Icon name={icon} tint={colors.text} /> : null}
-      <T v="body2" style={{ flex: 1, fontWeight: weight.medium }}>{title}</T>
+      <View style={{ flex: 1 }}>
+        <T v="body2" style={{ fontWeight: weight.medium }}>{title}</T>
+        {sub ? <T v="caption" style={{ marginTop: 2 }}>{sub}</T> : null}
+      </View>
       {value ? <T v="body2" sub numberOfLines={1}>{value}</T> : null}
       {right ?? (onPress ? <Icon name="chevron-forward-outline" size={size.iconSm} tint={colors.textMuted} /> : null)}
     </Pressable>

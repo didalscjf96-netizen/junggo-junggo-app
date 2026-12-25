@@ -369,7 +369,43 @@ export default function Search() {
     <View style={[s.screen, { backgroundColor: colors.bg }]}>
       <Stack.Screen options={{ title: data?.q || queryStr }} />
 
-      {err ? (
+      {isCoupang ? (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: space.xxl * 2 }}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={colors.text} />}
+        >
+          {header ?? (
+            <View style={s.filterRow}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.siteChips}>
+                {SITES.map((x) => {
+                  const on = site === x;
+                  return (
+                    <Pressable
+                      key={x}
+                      onPress={() => { tapSelect(); setSite(x); }}
+                      style={[
+                        s.siteChip,
+                        { backgroundColor: on ? colors.accent : colors.surface, borderColor: on ? colors.accent : colors.line },
+                      ]}
+                    >
+                      <Text style={[s.siteChipText, { color: on ? colors.onAccent : colors.textSub }]}>
+                        {x === '쿠팡 반품' && cpResult && !cpLoading ? x + ' ' + cpResult.items.length : x}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
+          <CoupangReturnSection
+            query={data?.q || queryStr}
+            result={cpResult}
+            loading={cpLoading}
+            onSelectCategory={(kw) => router.replace({ pathname: '/search', params: { q: kw, tab: '쿠팡 반품' } })}
+          />
+        </ScrollView>
+      ) : err ? (
         <Empty title="검색 결과를 불러오지 못했어요" sub={err} action="다시 시도" onAction={() => load(false)} />
       ) : !data || !a ? (
         <View style={s.center}>
@@ -378,20 +414,6 @@ export default function Search() {
             당근·번개장터·중고나라 최저가를 모으고 있어요
           </T>
         </View>
-      ) : isCoupang ? (
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: space.xxl * 2 }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={colors.text} />}
-        >
-          {header}
-          <CoupangReturnSection
-            query={data.q || queryStr}
-            result={cpResult}
-            loading={cpLoading}
-            onSelectCategory={(kw) => router.replace({ pathname: '/search', params: { q: kw, tab: '쿠팡 반품' } })}
-          />
-        </ScrollView>
       ) : (
         <FlatList
           ref={listRef}
