@@ -93,7 +93,7 @@ export default function SettingsScreen() {
   };
 
   const curDropId = DROP_CHIPS.find((c) => c.won === ap.minDropWon && c.pct === ap.minDropPct)?.id || 'all';
-  const version = Constants.expoConfig?.version || '1.0.5';
+  const version = Constants.expoConfig?.version || '1.0.6';
 
   return (
     <ScrollView style={[s.screen, { backgroundColor: colors.bg }]} contentContainerStyle={{ paddingBottom: space.xl * 2 }}>

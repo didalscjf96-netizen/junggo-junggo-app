@@ -7,6 +7,7 @@ import { StoreProvider } from '@/lib/store';
 import { type, useTheme } from '@/lib/theme';
 import { openListing } from '@/components/ListingRow';
 import { ToastHost } from '@/components/Toast';
+import { SplashIntro } from '@/components/SplashIntro';
 
 function useNotificationTaps() {
   useEffect(() => {
@@ -47,6 +48,7 @@ function RootStack() {
         <Stack.Screen name="region" options={{ presentation: 'modal', title: '지역 설정' }} />
       </Stack>
       <ToastHost />
+      <SplashIntro />
     </>
   );
 }
