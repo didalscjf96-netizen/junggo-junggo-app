@@ -2,7 +2,26 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as api from './api';
-import type { HistoryPoint, Listing, ListingWatch, ModelWatch, WatchEvent, WatchItem } from './api';
+import type { AlertPrefs, HistoryPoint, Listing, ListingWatch, ModelWatch, WatchEvent, WatchItem } from './api';
+function inQuietHoursKst(qh: AlertPrefs['quietHours'], d = new Date()): boolean {
+  if (!qh?.enabled) return false;
+  const h = (d.getUTCHours() + 9) % 24;
+  const s = ((Math.round(qh.startHour) % 24) + 24) % 24;
+  const e = ((Math.round(qh.endHour) % 24) + 24) % 24;
+  if (s === e) return false;
+  return s < e ? h >= s && h < e : h >= s || h < e;
+}
+
+function mergeAlertPrefs(raw?: Partial<AlertPrefs>): AlertPrefs {
+  const d = api.DEFAULT_ALERT_PREFS;
+  return {
+    muted: typeof raw?.muted === 'boolean' ? raw.muted : d.muted,
+    quietHours: { ...d.quietHours, ...(raw?.quietHours || {}) },
+    types: { ...d.types, ...(raw?.types || {}) },
+    minDropWon: typeof raw?.minDropWon === 'number' ? raw.minDropWon : d.minDropWon,
+    minDropPct: typeof raw?.minDropPct === 'number' ? raw.minDropPct : d.minDropPct,
+  };
+}
 import { analyze } from './market';
 import { uid, won, man } from './format';
 import { localNotify, registerForPush, type PushResult } from './push';
@@ -27,6 +46,7 @@ export interface ListingState {
 }
 export interface Settings {
   notify: { newListing: boolean; belowTarget: boolean; belowMarket: boolean; priceChange: boolean; status: boolean };
+  alertPrefs: AlertPrefs;
   region: { id: string; label: string } | null;
 }
 interface Persisted {
@@ -38,6 +58,7 @@ interface Persisted {
   listingState: Record<string, ListingState>;
   localHistory: Record<string, HistoryPoint[]>;
   events: WatchEvent[];
+  deletedEventIds?: string[];
   lastSeenEventAt: number;
   settings: Settings;
   lastRefresh: number;
@@ -54,7 +75,7 @@ const empty = (): Persisted => ({
   localHistory: {},
   events: [],
   lastSeenEventAt: 0,
-  settings: { notify: { newListing: true, belowTarget: true, belowMarket: true, priceChange: true, status: true }, region: null },
+  settings: { notify: { newListing: true, belowTarget: true, belowMarket: true, priceChange: true, status: true }, alertPrefs: api.DEFAULT_ALERT_PREFS, region: null },
   lastRefresh: 0,
 });
 
@@ -76,8 +97,13 @@ interface Ctx extends Persisted {
   listingWatchOf(url: string): ListingWatch | undefined;
   refreshAll(): Promise<void>;
   refreshModel(id: string): Promise<void>;
+  toggleListingAlertPaused(id: string): void;
+  toggleModelAlertPaused(id: string): void;
+  deleteAlert(alertId: string): void;
+  clearAllAlerts(): void;
   markEventsSeen(): void;
   setSettings(s: Partial<Settings>): void;
+  setAlertPrefs(patch: Partial<AlertPrefs>): void;
   enablePush(): Promise<PushResult>;
   resetAll(): Promise<void>;
   historyFor(id: string): Promise<HistoryPoint[]>;
@@ -134,7 +160,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .then((raw) => {
         if (raw) {
           const j = JSON.parse(raw);
-          if (j && j.v === 1) setS({ ...empty(), ...j, settings: { ...empty().settings, ...j.settings, notify: { ...empty().settings.notify, ...(j.settings?.notify || {}) } } });
+          if (j && j.v === 1) setS({ ...empty(), ...j, settings: { ...empty().settings, ...j.settings, notify: { ...empty().settings.notify, ...(j.settings?.notify || {}) }, alertPrefs: mergeAlertPrefs(j.settings?.alertPrefs) } });
         }
       })
       .catch(() => {})
@@ -146,12 +172,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [s, ready]);
 
   // 추적 목록이 바뀌면 서버와 맞춰요(실패해도 앱은 계속 동작).
-  const itemsSig = JSON.stringify([s.models, s.listings.map((l) => [l.id, l.targetPrice ?? l.target ?? null]), s.settings]);
+  const itemsSig = JSON.stringify([s.models.map((m) => [m.id, m.q, m.target, m.dropPct, m.cond, !!m.paused]), s.listings.map((l) => [l.id, l.targetPrice ?? l.target ?? null, !!l.paused]), s.settings]);
   useEffect(() => {
     if (!ready) return;
     const t = setTimeout(() => {
       const items: WatchItem[] = [...ref.current.models, ...ref.current.listings];
-      api.putItems(ref.current.deviceId, items.map((x) => (x.type === 'listing' ? { ...x, targetPrice: x.targetPrice ?? x.target ?? null, target: x.targetPrice ?? x.target ?? null } : x)), { notify: ref.current.settings.notify, region: ref.current.settings.region?.id || null }).catch(() => {});
+      const ap = ref.current.settings.alertPrefs || api.DEFAULT_ALERT_PREFS;
+      api.putItems(ref.current.deviceId, items.map((x) => (x.type === 'listing' ? { ...x, targetPrice: x.targetPrice ?? x.target ?? null, target: x.targetPrice ?? x.target ?? null } : x)), { ...ap, notify: ref.current.settings.notify, region: ref.current.settings.region?.id || null }).catch(() => {});
     }, 1200);
     return () => clearTimeout(t);
   }, [itemsSig, ready]);
@@ -183,12 +210,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return wid;
   };
 
-  const removeModel = (id: string) =>
+  const removeModel = (id: string) => {
     update((p) => {
       const modelState = { ...p.modelState }; delete modelState[id];
       const localHistory = { ...p.localHistory }; delete localHistory[id];
       return { ...p, models: p.models.filter((x) => x.id !== id), modelState, localHistory };
     });
+    api.deleteWatchItem(ref.current.deviceId, id).catch(() => {});
+  };
+
+  const toggleModelAlertPaused = (id: string) => {
+    let nextPaused = false;
+    update((p) => ({
+      ...p,
+      models: p.models.map((m) => {
+        if (m.id !== id) return m;
+        nextPaused = !m.paused;
+        return { ...m, paused: nextPaused };
+      }),
+    }));
+    api.patchItem(ref.current.deviceId, id, { paused: nextPaused }).catch(() => {});
+  };
 
   const isWatched = (url: string) => s.listings.some((l) => l.url === url);
 
@@ -205,11 +247,59 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return true;
   };
 
-  const removeListing = (id: string) =>
+  const removeListing = (id: string) => {
     update((p) => {
       const listingState = { ...p.listingState }; delete listingState[id];
       return { ...p, listings: p.listings.filter((x) => x.id !== id), listingState };
     });
+    api.deleteWatchItem(ref.current.deviceId, id).catch(() => {});
+  };
+
+  const toggleListingAlertPaused = (id: string) => {
+    let nextPaused = false;
+    update((p) => ({
+      ...p,
+      listings: p.listings.map((l) => {
+        if (l.id !== id) return l;
+        nextPaused = !l.paused;
+        return { ...l, paused: nextPaused };
+      }),
+    }));
+    api.patchItem(ref.current.deviceId, id, { paused: nextPaused }).catch(() => {});
+  };
+
+  const deleteAlert = (alertId: string) => {
+    update((p) => ({
+      ...p,
+      events: p.events.filter((e) => e.id !== alertId),
+      deletedEventIds: Array.from(new Set([...(p.deletedEventIds || []), alertId])).slice(-300),
+    }));
+    api.deleteWatchEvent(ref.current.deviceId, alertId).catch(() => {});
+  };
+
+  const clearAllAlerts = () => {
+    update((p) => ({
+      ...p,
+      events: [],
+      deletedEventIds: Array.from(new Set([...(p.deletedEventIds || []), ...p.events.map((e) => e.id)])).slice(-300),
+    }));
+    api.clearWatchEvents(ref.current.deviceId).catch(() => {});
+  };
+
+  const setAlertPrefs = (patch: Partial<AlertPrefs>) => {
+    let next: AlertPrefs = api.DEFAULT_ALERT_PREFS;
+    update((p) => {
+      const cur = mergeAlertPrefs(p.settings.alertPrefs);
+      next = {
+        ...cur,
+        ...patch,
+        quietHours: { ...cur.quietHours, ...(patch.quietHours || {}) },
+        types: { ...cur.types, ...(patch.types || {}) },
+      };
+      return { ...p, settings: { ...p.settings, alertPrefs: next } };
+    });
+    api.putPrefs(ref.current.deviceId, next).catch(() => {});
+  };
 
   const setListingTarget = (id: string, target: number | null) =>
     update((p) => ({ ...p, listings: p.listings.map((l) => (l.id === id ? { ...l, target, targetPrice: target } : l)) }));
@@ -277,13 +367,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
 
   const notifyEvents = async (evs: WatchEvent[], st: Settings) => {
-    const allow = (k: WatchEvent['kind']) =>
-      k === 'new_listing' ? st.notify.newListing
-        : k === 'below_target' || k === 'listing_below_target' ? st.notify.belowTarget
-        : k === 'below_market' ? st.notify.belowMarket
-        : k === 'price_drop' || k === 'price_up' ? st.notify.priceChange
-        : st.notify.status;
-    for (const e of evs.filter((e) => allow(e.kind)).slice(0, 5)) await localNotify(eventTitle(e), eventBody(e), { watchId: e.watchId, url: e.url || null });
+    const ap = mergeAlertPrefs(st.alertPrefs);
+    if (ap.muted || inQuietHoursKst(ap.quietHours)) return;
+    const pausedIds = new Set([
+      ...ref.current.models.filter((m) => m.paused).map((m) => m.id),
+      ...ref.current.listings.filter((l) => l.paused).map((l) => l.id),
+    ]);
+    const allow = (e: WatchEvent) => {
+      if (pausedIds.has(e.watchId)) return false;
+      const k = e.kind;
+      if (k === 'price_drop') {
+        if (!ap.types.priceDrop) return false;
+        if (e.prev && e.price && e.prev > e.price) {
+          const diff = e.prev - e.price;
+          const pct = (diff / e.prev) * 100;
+          if (ap.minDropWon > 0 && diff < ap.minDropWon) return false;
+          if (ap.minDropPct > 0 && pct < ap.minDropPct) return false;
+        }
+        return true;
+      }
+      if (k === 'price_up') return false;
+      if (k === 'listing_below_target' || k === 'below_target') return ap.types.targetReached;
+      if (k === 'reserved' || k === 'sold' || k === 'deleted' || k === 'relisted') return ap.types.statusChange;
+      if (k === 'new_listing' || k === 'below_market') return ap.types.newLowest;
+      return true;
+    };
+    for (const e of evs.filter(allow).slice(0, 5)) await localNotify(eventTitle(e), eventBody(e), { watchId: e.watchId, url: e.url || null });
   };
 
   const runRefresh = async (only?: string) => {
@@ -295,8 +404,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const sv = new Map(server.map((x) => [x.id, x]));
 
     // 서버가 보낸 이벤트(백그라운드에서 찾은 변화)를 먼저 합쳐요.
+    const delSet = new Set(base.deletedEventIds || []);
     for (const x of server) for (const e of x.events || []) {
-      if (!e.kind) continue;
+      if (!e.kind || (e.id && delSet.has(e.id))) continue;
       events.push({ id: e.id || uid(), at: typeof e.at === 'number' ? e.at : Date.now(), kind: e.kind, watchId: x.id, title: e.title || '', price: e.price, prev: e.prev, url: e.url, site: e.site });
     }
     for (const x of server) if (x.type === 'model' && x.history?.length) p.localHistory = { ...p.localHistory, [x.id]: x.history };
@@ -320,6 +430,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     if (!only) {
       for (const l of base.listings) {
+      if (l.paused) continue;
         const st = sv.get(l.id)?.current;
         if (st && (st.price || st.status)) { applyListing(l, p, st, events); continue; }
         // 서버 상태가 없으면 같은 검색어로 다시 찾아봐요(못 찾으면 '확인 불가', 삭제로 단정하지 않아요).
@@ -383,6 +494,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     listingWatchOf,
     refreshAll,
     refreshModel,
+    toggleListingAlertPaused,
+    toggleModelAlertPaused,
+    deleteAlert,
+    clearAllAlerts,
+    setAlertPrefs,
     markEventsSeen: () => update((p) => ({ ...p, lastSeenEventAt: Date.now() })),
     setSettings: (x) => update((p) => ({ ...p, settings: { ...p.settings, ...x } })),
     enablePush,

@@ -158,6 +158,8 @@ export interface ModelWatch {
   target?: number | null;
   /** 시세(중앙값)보다 N% 이상 싸면 알림 (0 = 끔) */
   dropPct: number;
+  /** 이 항목 알림 일시정지 */
+  paused?: boolean;
   createdAt: number;
 }
 
@@ -176,6 +178,8 @@ export interface ListingWatch {
   target?: number | null;
   /** 목표가 (서버는 target·targetPrice 둘 다 받아요) */
   targetPrice?: number | null;
+  /** 이 항목 알림 일시정지 */
+  paused?: boolean;
   addedAt: number;
 }
 
@@ -221,6 +225,7 @@ export interface ServerWatchState {
   currentPrice?: number;
   status?: string;
   targetReached?: boolean;
+  paused?: boolean;
 }
 
 /** 서버 목록 항목의 이 매물 기록 (listing 항목만) */
@@ -240,6 +245,84 @@ export function registerDevice(deviceId: string, push: { token: string; env: 'pr
 /** DELETE /api/watch/register?deviceId= — 기기·추적 정보 삭제 */
 export function unregisterDevice(deviceId: string) {
   return req<{ ok: boolean }>('/api/watch/register?deviceId=' + encodeURIComponent(deviceId), { method: 'DELETE' });
+}
+
+export interface AlertPrefs {
+  muted: boolean;
+  quietHours: {
+    enabled: boolean;
+    startHour: number;
+    endHour: number;
+  };
+  types: {
+    priceDrop: boolean;
+    targetReached: boolean;
+    statusChange: boolean;
+    newLowest: boolean;
+  };
+  minDropWon: number;
+  minDropPct: number;
+}
+
+export const DEFAULT_ALERT_PREFS: AlertPrefs = {
+  muted: false,
+  quietHours: { enabled: false, startHour: 23, endHour: 8 },
+  types: { priceDrop: true, targetReached: true, statusChange: true, newLowest: true },
+  minDropWon: 0,
+  minDropPct: 0,
+};
+
+/** GET /api/watch/prefs?deviceId= */
+export async function getPrefs(deviceId: string): Promise<AlertPrefs> {
+  const j = await req<{ ok?: boolean; prefs?: Partial<AlertPrefs> }>('/api/watch/prefs?deviceId=' + encodeURIComponent(deviceId));
+  const p = j?.prefs || {};
+  return {
+    muted: !!p.muted,
+    quietHours: { ...DEFAULT_ALERT_PREFS.quietHours, ...(p.quietHours || {}) },
+    types: { ...DEFAULT_ALERT_PREFS.types, ...(p.types || {}) },
+    minDropWon: Number(p.minDropWon) || 0,
+    minDropPct: Number(p.minDropPct) || 0,
+  };
+}
+
+/** PUT /api/watch/prefs {deviceId, prefs} */
+export function putPrefs(deviceId: string, prefs: AlertPrefs) {
+  return req<{ ok: boolean; prefs: AlertPrefs }>('/api/watch/prefs', {
+    method: 'PUT',
+    body: JSON.stringify({ deviceId, prefs }),
+  });
+}
+
+/** PATCH /api/watch/items {deviceId, id, paused?, target?, targetPrice?} */
+export function patchItem(deviceId: string, id: string, patch: { paused?: boolean; target?: number | null; targetPrice?: number | null }) {
+  return req<{ ok: boolean }>('/api/watch/items', {
+    method: 'PATCH',
+    body: JSON.stringify({ deviceId, id, ...patch }),
+  });
+}
+
+/** DELETE /api/watch/items?deviceId=&id= */
+export function deleteWatchItem(deviceId: string, id: string) {
+  return req<{ ok: boolean; count?: number }>(
+    '/api/watch/items?deviceId=' + encodeURIComponent(deviceId) + '&id=' + encodeURIComponent(id),
+    { method: 'DELETE' },
+  );
+}
+
+/** DELETE /api/watch/items?deviceId=&eventId= */
+export function deleteWatchEvent(deviceId: string, eventId: string) {
+  return req<{ ok: boolean }>(
+    '/api/watch/items?deviceId=' + encodeURIComponent(deviceId) + '&eventId=' + encodeURIComponent(eventId),
+    { method: 'DELETE' },
+  );
+}
+
+/** DELETE /api/watch/items?deviceId=&clearEvents=1 */
+export function clearWatchEvents(deviceId: string) {
+  return req<{ ok: boolean }>(
+    '/api/watch/items?deviceId=' + encodeURIComponent(deviceId) + '&clearEvents=1',
+    { method: 'DELETE' },
+  );
 }
 
 /** PUT /api/watch/items {deviceId, items} — 추적 목록 전체를 서버와 맞춰요 */

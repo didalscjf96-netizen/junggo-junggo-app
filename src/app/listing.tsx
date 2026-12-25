@@ -33,7 +33,7 @@ export default function ListingDetail() {
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
   const payload = getSelectedListing();
-  const { isWatched, toggleListing, listings, listingState, setListingTargetPrice } = useStore();
+  const { isWatched, toggleListing, listings, listingState, setListingTargetPrice , toggleListingAlertPaused } = useStore();
   const [targetOpen, setTargetOpen] = useState(false);
   const [targetInput, setTargetInput] = useState('');
 
@@ -291,6 +291,7 @@ export default function ListingDetail() {
               state={wState}
               targetPrice={targetPrice}
               onEditTarget={openTargetSheet}
+              onTogglePause={() => toggleListingAlertPaused(watch.id)}
               onStop={toggleTrack}
             />
           )}
@@ -494,12 +495,14 @@ function ListingTrackCard({
   state,
   targetPrice,
   onEditTarget,
+  onTogglePause,
   onStop,
 }: {
   watch: ListingWatch;
   state?: { at: number; price: number; status: string; history: { t: number; price: number; status: string }[] };
   targetPrice: number | null;
   onEditTarget: () => void;
+  onTogglePause: () => void;
   onStop: () => void;
 }) {
   const init = watch.price;
@@ -514,16 +517,19 @@ function ListingTrackCard({
   return (
     <View style={s.trackCard}>
       <View style={s.trackHead}>
-        <View style={s.trackBadge}>
-          <Ionicons name="notifications" size={13} color="#FFFFFF" />
-          <Text style={s.trackBadgeText}>추적 중</Text>
+        <View style={[s.trackBadge, watch.paused && { backgroundColor: '#FFF4E0' }]}>
+          <Ionicons name={watch.paused ? 'notifications-off-outline' : 'notifications'} size={13} color={watch.paused ? '#A2600B' : '#FFFFFF'} />
+          <Text style={[s.trackBadgeText, watch.paused && { color: '#A2600B' }]}>{watch.paused ? '알림 꺼짐' : '추적 중'}</Text>
         </View>
-        <Text style={s.trackHeadTitle}>이 매물 추적</Text>
         <View style={[s.trackStatus, dead && { backgroundColor: '#FEF2F2' }]}>
           <Text style={[s.trackStatusText, dead && { color: color.up }]}>{status}</Text>
         </View>
+        <View style={{ flex: 1 }} />
+        <Pressable onPress={onTogglePause} hitSlop={8} style={s.trackStop}>
+          <Text style={s.trackStopText}>{watch.paused ? '알림 켜기' : '알림 끄기'}</Text>
+        </Pressable>
         <Pressable onPress={onStop} hitSlop={8} style={s.trackStop}>
-          <Text style={s.trackStopText}>추적 해제</Text>
+          <Text style={[s.trackStopText, { color: color.up }]}>추적 삭제</Text>
         </Pressable>
       </View>
 
