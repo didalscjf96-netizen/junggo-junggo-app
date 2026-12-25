@@ -2,47 +2,54 @@ import React from 'react';
 import { Modal, Pressable, StyleSheet, Switch, Text, TextInput, View, type StyleProp, type TextStyle, type ViewStyle, Image, type TextInputProps } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { card, color, radius, size, space, type, webNoOutline, weight, type TypeName } from '@/lib/theme';
+import { radius, size, space, type, useTheme, webNoOutline, weight, type TypeName } from '@/lib/theme';
 import { pct, won } from '@/lib/format';
+import { tapLight, tapSelect } from '@/lib/haptics';
 import { CharacterMark } from './Icons';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
 export function T({ v = 'body2', style, children, numberOfLines, muted, sub }: { v?: TypeName; style?: StyleProp<TextStyle>; children: React.ReactNode; numberOfLines?: number; muted?: boolean; sub?: boolean }) {
+  const { colors } = useTheme();
+  const baseColor = v === 'caption' ? colors.textSub : colors.text;
   return (
-    <Text numberOfLines={numberOfLines} style={[type[v], sub && { color: color.textSub }, muted && { color: color.textMuted }, style]}>
+    <Text numberOfLines={numberOfLines} style={[type[v], { color: baseColor }, sub && { color: colors.textSub }, muted && { color: colors.textMuted }, style]}>
       {children}
     </Text>
   );
 }
 
-export function Icon({ name, size: s = size.icon, tint = color.text }: { name: IconName; size?: number; tint?: string }) {
-  return <Ionicons name={name} size={s} color={tint} />;
+export function Icon({ name, size: s = size.icon, tint }: { name: IconName; size?: number; tint?: string }) {
+  const { colors } = useTheme();
+  return <Ionicons name={name} size={s} color={tint ?? colors.text} />;
 }
 
 /** 가격 변화: 숫자에만 파랑(내림)/빨강(올림) */
 export function Delta({ now, prev, v = 'caption', won: showWon }: { now: number; prev: number; v?: TypeName; won?: boolean }) {
+  const { colors } = useTheme();
   if (!now || !prev || now === prev) return null;
   const d = now - prev;
   return (
-    <T v={v} style={{ color: d < 0 ? color.down : color.up, fontWeight: weight.semibold }}>
+    <T v={v} style={{ color: d < 0 ? colors.down : colors.up, fontWeight: weight.semibold }}>
       {d < 0 ? '▼' : '▲'} {showWon ? won(Math.abs(d)) : Math.abs(pct(now, prev)) + '%'}
     </T>
   );
 }
 
 export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[card, style]}>{children}</View>;
+  const { colors } = useTheme();
+  return <View style={[{ backgroundColor: colors.surface, borderRadius: radius.card, padding: space.lg }, style]}>{children}</View>;
 }
 
 export function Button({ label, onPress, kind = 'primary', disabled, icon }: { label: string; onPress?: () => void; kind?: 'primary' | 'secondary' | 'outline' | 'text'; disabled?: boolean; icon?: IconName }) {
-  const bg = kind === 'primary' ? color.accent : kind === 'secondary' ? color.surface : color.transparent;
-  const fg = kind === 'primary' ? color.onAccent : kind === 'text' ? color.textSub : color.text;
-  const border = kind === 'outline' ? { borderWidth: 1, borderColor: color.line } : undefined;
+  const { colors } = useTheme();
+  const bg = kind === 'primary' ? colors.accent : kind === 'secondary' ? colors.surface : colors.transparent;
+  const fg = kind === 'primary' ? colors.onAccent : kind === 'text' ? colors.textSub : colors.text;
+  const border = kind === 'outline' ? { borderWidth: 1, borderColor: colors.line } : undefined;
   return (
     <Pressable
       disabled={disabled}
-      onPress={onPress}
+      onPress={() => { tapLight(); onPress?.(); }}
       style={({ pressed }) => [s.btn, border, { backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.84 : 1 }]}
       accessibilityRole="button"
     >
@@ -52,22 +59,30 @@ export function Button({ label, onPress, kind = 'primary', disabled, icon }: { l
   );
 }
 
-export function IconButton({ name, onPress, tint = color.text, label }: { name: IconName; onPress?: () => void; tint?: string; label: string }) {
+export function IconButton({ name, onPress, tint, label }: { name: IconName; onPress?: () => void; tint?: string; label: string }) {
+  const { colors } = useTheme();
   return (
-    <Pressable onPress={onPress} hitSlop={space.sm} accessibilityLabel={label} style={({ pressed }) => [s.iconBtn, pressed && { backgroundColor: color.surface }]}>
-      <Icon name={name} tint={tint} />
+    <Pressable onPress={() => { tapLight(); onPress?.(); }} hitSlop={space.sm} accessibilityLabel={label} style={({ pressed }) => [s.iconBtn, pressed && { backgroundColor: colors.surface }]}>
+      <Icon name={name} tint={tint ?? colors.text} />
     </Pressable>
   );
 }
 
 export function Segmented<K extends string>({ items, value, onChange }: { items: { key: K; label: string }[]; value: K; onChange: (k: K) => void }) {
+  const { colors } = useTheme();
   return (
-    <View style={s.seg}>
+    <View style={[s.seg, { backgroundColor: colors.surface }]}>
       {items.map((it) => {
         const on = it.key === value;
         return (
-          <Pressable key={it.key} onPress={() => onChange(it.key)} style={[s.segItem, on && s.segOn]} accessibilityRole="tab" accessibilityState={{ selected: on }}>
-            <T v="body2" style={{ fontWeight: on ? weight.bold : weight.medium, color: on ? color.text : color.textSub }} numberOfLines={1}>{it.label}</T>
+          <Pressable
+            key={it.key}
+            onPress={() => { tapSelect(); onChange(it.key); }}
+            style={[s.segItem, on && [s.segOn, { backgroundColor: colors.card, shadowColor: colors.text }]]}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+          >
+            <T v="body2" style={{ fontWeight: on ? weight.bold : weight.medium, color: on ? colors.text : colors.textSub }} numberOfLines={1}>{it.label}</T>
           </Pressable>
         );
       })}
@@ -76,19 +91,22 @@ export function Segmented<K extends string>({ items, value, onChange }: { items:
 }
 
 export function Thumb({ uri, dim }: { uri: string | null; dim?: boolean }) {
-  return uri ? <Image source={{ uri }} style={[s.thumb, dim && { opacity: 0.4 }]} /> : <View style={s.thumb} />;
+  const { colors } = useTheme();
+  const base = [s.thumb, { backgroundColor: colors.surface, borderColor: colors.line }];
+  return uri ? <Image source={{ uri }} style={[...base, dim && { opacity: 0.4 }]} /> : <View style={base} />;
 }
 
 /** 목록 한 줄: 썸네일 · 제목 · 가격 · 보조 한 줄 (+ 오른쪽 보조 요소) */
 export function Row({ thumb, title, price, priceExtra, sub, right, onPress, dim }: { thumb?: string | null; title: string; price?: string; priceExtra?: React.ReactNode; sub?: string; right?: React.ReactNode; onPress?: () => void; dim?: boolean }) {
+  const { colors } = useTheme();
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [s.row, pressed && { backgroundColor: color.surface }]}>
+    <Pressable onPress={onPress} style={({ pressed }) => [s.row, pressed && { backgroundColor: colors.surface }]}>
       {thumb !== undefined ? <Thumb uri={thumb} dim={dim} /> : null}
       <View style={s.rowBody}>
-        <T v="body2" numberOfLines={1} style={dim && { color: color.textMuted }}>{title}</T>
+        <T v="body2" numberOfLines={1} style={dim && { color: colors.textMuted }}>{title}</T>
         {price ? (
           <View style={s.priceLine}>
-            <T v="body1" style={[{ fontWeight: weight.bold }, dim && { color: color.textMuted }]}>{price}</T>
+            <T v="body1" style={[{ fontWeight: weight.bold }, dim && { color: colors.textMuted }]}>{price}</T>
             {priceExtra}
           </View>
         ) : null}
@@ -100,53 +118,64 @@ export function Row({ thumb, title, price, priceExtra, sub, right, onPress, dim 
 }
 
 export function SectionHeader({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
+  const { colors } = useTheme();
   return (
     <View style={s.secHead}>
       <T v="h2">{title}</T>
-      {action ? <Pressable onPress={onAction} hitSlop={space.sm}><T v="caption" style={{ color: color.textSub, fontWeight: weight.semibold }}>{action}</T></Pressable> : null}
+      {action ? <Pressable onPress={onAction} hitSlop={space.sm}><T v="caption" style={{ color: colors.textSub, fontWeight: weight.semibold }}>{action}</T></Pressable> : null}
     </View>
   );
 }
 
 export function ListItem({ title, value, onPress, icon, right }: { title: string; value?: string; onPress?: () => void; icon?: IconName; right?: React.ReactNode }) {
+  const { colors } = useTheme();
   return (
-    <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => [s.item, pressed && { backgroundColor: color.surface }]}>
-      {icon ? <Icon name={icon} tint={color.text} /> : null}
+    <Pressable onPress={onPress ? () => { tapLight(); onPress(); } : undefined} disabled={!onPress} style={({ pressed }) => [s.item, pressed && { backgroundColor: colors.surface }]}>
+      {icon ? <Icon name={icon} tint={colors.text} /> : null}
       <T v="body2" style={{ flex: 1, fontWeight: weight.medium }}>{title}</T>
       {value ? <T v="body2" sub numberOfLines={1}>{value}</T> : null}
-      {right ?? (onPress ? <Icon name="chevron-forward-outline" size={size.iconSm} tint={color.textMuted} /> : null)}
+      {right ?? (onPress ? <Icon name="chevron-forward-outline" size={size.iconSm} tint={colors.textMuted} /> : null)}
     </Pressable>
   );
 }
 
 export function SwitchItem({ title, sub, value, onChange }: { title: string; sub?: string; value: boolean; onChange: (v: boolean) => void }) {
+  const { colors } = useTheme();
   return (
     <View style={s.item}>
       <View style={{ flex: 1 }}>
         <T v="body2" style={{ fontWeight: weight.medium }}>{title}</T>
         {sub ? <T v="caption">{sub}</T> : null}
       </View>
-      <Switch value={value} onValueChange={onChange} trackColor={{ true: color.accent, false: color.line }} thumbColor={color.bg} {...({ activeThumbColor: color.bg } as object)} />
+      <Switch
+        value={value}
+        onValueChange={(v) => { tapSelect(); onChange(v); }}
+        trackColor={{ true: colors.accent, false: colors.line }}
+        thumbColor={colors.onAccent}
+        {...({ activeThumbColor: colors.onAccent } as object)}
+      />
     </View>
   );
 }
 
 export function Option({ label, sub, selected, onPress }: { label: string; sub?: string; selected: boolean; onPress: () => void }) {
+  const { colors } = useTheme();
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [s.item, pressed && { backgroundColor: color.surface }]} accessibilityState={{ selected }}>
+    <Pressable onPress={() => { tapSelect(); onPress(); }} style={({ pressed }) => [s.item, pressed && { backgroundColor: colors.surface }]} accessibilityState={{ selected }}>
       <T v="body2" style={{ flex: 1, fontWeight: selected ? weight.bold : weight.regular }}>{label}</T>
       {sub ? <T v="caption">{sub}</T> : null}
-      <Icon name={selected ? 'checkmark-circle' : 'ellipse-outline'} size={size.icon} tint={selected ? color.accent : color.line} />
+      <Icon name={selected ? 'checkmark-circle' : 'ellipse-outline'} size={size.icon} tint={selected ? colors.accent : colors.line} />
     </Pressable>
   );
 }
 
 export function Field(props: TextInputProps & { icon?: IconName; big?: boolean; bordered?: boolean; trailing?: React.ReactNode }) {
   const { icon, big, bordered, trailing, style, ...rest } = props;
+  const { colors } = useTheme();
   return (
-    <View style={[s.field, big && s.fieldBig, bordered && s.fieldBordered]}>
-      {icon ? <Icon name={icon} size={20} tint={bordered ? color.text : color.textMuted} /> : null}
-      <TextInput placeholderTextColor={color.textMuted} {...rest} style={[type.body2, { flex: 1, fontSize: 15, fontWeight: weight.regular, height: '100%' }, webNoOutline, style]} />
+    <View style={[s.field, { backgroundColor: colors.surface }, big && s.fieldBig, bordered && { backgroundColor: colors.bg, borderWidth: 1.5, borderColor: colors.lineStrong }]}>
+      {icon ? <Icon name={icon} size={20} tint={bordered ? colors.text : colors.textMuted} /> : null}
+      <TextInput placeholderTextColor={colors.textMuted} {...rest} style={[type.body2, { flex: 1, fontSize: 15, fontWeight: weight.regular, height: '100%', color: colors.text }, webNoOutline, style]} />
       {trailing}
     </View>
   );
@@ -164,11 +193,12 @@ export function Empty({ title, sub, action, onAction }: { title: string; sub?: s
 
 export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={s.overlay} onPress={onClose} />
-      <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
-        <View style={s.grabber} />
+      <Pressable style={[s.overlay, { backgroundColor: colors.overlay }]} onPress={onClose} />
+      <View style={[s.sheet, { backgroundColor: colors.bg, paddingBottom: insets.bottom + space.lg }]}>
+        <View style={[s.grabber, { backgroundColor: colors.line }]} />
         <View style={s.sheetHead}>
           <T v="h2">{title}</T>
           <IconButton name="close-outline" label="닫기" onPress={onClose} />
@@ -180,7 +210,8 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
 }
 
 export function Divider() {
-  return <View style={{ height: 8, backgroundColor: color.surface }} />;
+  const { colors } = useTheme();
+  return <View style={{ height: 8, backgroundColor: colors.surface }} />;
 }
 
 export function Logo({ size: n = 34 }: { size?: number }) {
@@ -190,21 +221,20 @@ export function Logo({ size: n = 34 }: { size?: number }) {
 const s = StyleSheet.create({
   btn: { height: size.control, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg },
   iconBtn: { width: size.controlSm, height: size.controlSm, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  seg: { flexDirection: 'row', backgroundColor: color.surface, borderRadius: radius.md, padding: 3 },
+  seg: { flexDirection: 'row', borderRadius: radius.md, padding: 3 },
   segItem: { flex: 1, height: size.controlSm, borderRadius: radius.sm + 1, alignItems: 'center', justifyContent: 'center' },
-  segOn: { backgroundColor: color.bg, shadowColor: color.text, shadowOpacity: 0.08, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
-  thumb: { width: size.thumb, height: size.thumb, borderRadius: radius.md, backgroundColor: color.surface, borderWidth: 1, borderColor: color.line },
+  segOn: { shadowOpacity: 0.08, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  thumb: { width: size.thumb, height: size.thumb, borderRadius: radius.md, borderWidth: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, paddingVertical: space.md },
   rowBody: { flex: 1, gap: 3 },
   priceLine: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
   secHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xl, paddingTop: space.xl, paddingBottom: space.sm },
   item: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, minHeight: size.control, paddingVertical: space.md },
-  field: { flexDirection: 'row', alignItems: 'center', gap: space.sm, height: size.control, borderRadius: radius.md, backgroundColor: color.surface, paddingHorizontal: space.md },
+  field: { flexDirection: 'row', alignItems: 'center', gap: space.sm, height: size.control, borderRadius: radius.md, paddingHorizontal: space.md },
   fieldBig: { height: 48, borderRadius: radius.md },
-  fieldBordered: { backgroundColor: color.bg, borderWidth: 1.5, borderColor: color.lineStrong },
   empty: { alignItems: 'center', paddingVertical: space.xl * 2, paddingHorizontal: space.xl },
-  overlay: { flex: 1, backgroundColor: color.overlay },
-  sheet: { backgroundColor: color.bg, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, paddingTop: space.sm, maxHeight: '85%' },
-  grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: radius.pill, backgroundColor: color.line },
+  overlay: { flex: 1 },
+  sheet: { borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, paddingTop: space.sm, maxHeight: '85%' },
+  grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: radius.pill },
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.sm },
 });

@@ -5,8 +5,12 @@ import * as WebBrowser from 'expo-web-browser';
 import Constants from 'expo-constants';
 import { useStore } from '@/lib/store';
 import { DEFAULT_ALERT_PREFS, PRIVACY_URL, TERMS_URL, SITE, type AlertPrefs } from '@/lib/api';
-import { color, radius, space } from '@/lib/theme';
-import { Button, Divider, ListItem, SwitchItem, T } from '@/components/ui';
+import { radius, space, useTheme, type ThemeMode } from '@/lib/theme';
+import { tapLight, tapSelect, tapWarning } from '@/lib/haptics';
+import { Button, Divider, ListItem, Segmented, SwitchItem, T } from '@/components/ui';
+
+const CONTACT_URL = SITE + '/contact';
+const APP_STORE_REVIEW_URL = 'https://apps.apple.com/kr/app/id6846911840?action=write-review';
 
 const TYPE_ROWS: [keyof AlertPrefs['types'], string, string][] = [
   ['priceDrop', '가격 인하', '추적 중인 매물이나 시세가 내려가면'],
@@ -29,60 +33,138 @@ const QH_PRESETS: [string, number, number][] = [
   ['00시 ~ 09시', 0, 9],
 ];
 
+const THEME_ITEMS: { key: ThemeMode; label: string }[] = [
+  { key: 'system', label: '시스템 자동' },
+  { key: 'light', label: '라이트' },
+  { key: 'dark', label: '다크' },
+];
+
 const fmtHour = (h: number) => String(((h % 24) + 24) % 24).padStart(2, '0') + '시';
 
 export default function SettingsScreen() {
-  const { settings, setAlertPrefs, push, enablePush, resetAll } = useStore();
+  const {
+    settings,
+    setAlertPrefs,
+    push,
+    enablePush,
+    resetAll,
+    themeMode,
+    setThemeMode,
+    recentSearches,
+    recentListings,
+    clearRecentSearches,
+    clearRecentListings,
+    clearCache,
+    showToast,
+  } = useStore();
+  const { colors } = useTheme();
   const ap = settings.alertPrefs || DEFAULT_ALERT_PREFS;
-  const pushText = !push ? '확인 중' : push.status === 'granted' ? '켜짐' : push.status === 'denied' ? '꺼짐' : push.status === 'unsupported' ? '지원 안 함' : '오류';
+  const pushText = !push
+    ? '확인 중'
+    : push.status === 'granted'
+      ? '켜짐'
+      : push.status === 'denied'
+        ? '꺼짐'
+        : push.status === 'unsupported'
+          ? '지원 안 함'
+          : '오류';
 
   const reset = () => {
-    if (Platform.OS === 'web') { resetAll(); return; }
-    Alert.alert('추적 정보를 모두 지울까요?', '추적 중인 매물, 전체 시세 추적, 알림 기록이 지워져요', [{ text: '취소', style: 'cancel' }, { text: '지우기', style: 'destructive', onPress: () => resetAll() }]);
+    const doReset = () => {
+      tapWarning();
+      resetAll();
+      showToast('추적 정보를 모두 지웠어요');
+    };
+    if (Platform.OS === 'web') {
+      doReset();
+      return;
+    }
+    Alert.alert('추적 정보를 모두 지울까요?', '추적 중인 매물, 전체 시세 추적, 알림 기록이 지워져요', [
+      { text: '취소', style: 'cancel' },
+      { text: '지우기', style: 'destructive', onPress: doReset },
+    ]);
   };
 
   const stepHour = (field: 'startHour' | 'endHour', delta: number) => {
+    tapSelect();
     const cur = ap.quietHours[field];
     const next = ((cur + delta) % 24 + 24) % 24;
     setAlertPrefs({ quietHours: { ...ap.quietHours, [field]: next } });
   };
 
   const curDropId = DROP_CHIPS.find((c) => c.won === ap.minDropWon && c.pct === ap.minDropPct)?.id || 'all';
+  const version = Constants.expoConfig?.version || '1.0.5';
 
   return (
-    <ScrollView style={s.screen} contentContainerStyle={{ paddingBottom: space.xl * 2 }}>
+    <ScrollView style={[s.screen, { backgroundColor: colors.bg }]} contentContainerStyle={{ paddingBottom: space.xl * 2 }}>
+      {/* 화면 테마 */}
+      <T v="caption" style={s.label}>화면 테마</T>
+      <View style={s.themeWrap}>
+        <Segmented<ThemeMode>
+          items={THEME_ITEMS}
+          value={themeMode}
+          onChange={(m) => {
+            setThemeMode(m);
+            showToast(m === 'dark' ? '다크 모드로 바꿨어요' : m === 'light' ? '라이트 모드로 바꿨어요' : '시스템 설정을 따라가요');
+          }}
+        />
+      </View>
+
+      <Divider />
+
+      {/* 알림 설정 */}
       <T v="caption" style={s.label}>알림 설정</T>
-      <ListItem icon="notifications-outline" title="푸시 알림 권한" value={pushText} onPress={() => (push?.status === 'denied' ? Linking.openSettings() : enablePush())} />
+      <ListItem
+        icon="notifications-outline"
+        title="푸시 알림 권한"
+        value={pushText}
+        onPress={() => (push?.status === 'denied' ? Linking.openSettings() : enablePush())}
+      />
       <SwitchItem
         title="전체 알림 받기"
         sub={ap.muted ? '모든 알림이 일시정지돼 있어요 추적 목록은 유지돼요' : '추적 중인 매물과 시세 변동을 알려 드려요'}
         value={!ap.muted}
-        onChange={(v) => setAlertPrefs({ muted: !v })}
+        onChange={(v) => {
+          setAlertPrefs({ muted: !v });
+          showToast(v ? '전체 알림을 켰어요' : '전체 알림을 잠시 껐어요');
+        }}
       />
       <SwitchItem
         title="방해금지 시간"
-        sub={ap.quietHours.enabled ? fmtHour(ap.quietHours.startHour) + ' ~ ' + fmtHour(ap.quietHours.endHour) + ' (한국시간 기준)' : '설정한 시간에는 푸시 알림을 보내지 않아요'}
+        sub={
+          ap.quietHours.enabled
+            ? fmtHour(ap.quietHours.startHour) + ' ~ ' + fmtHour(ap.quietHours.endHour) + ' (한국시간 기준)'
+            : '설정한 시간에는 푸시 알림을 보내지 않아요'
+        }
         value={ap.quietHours.enabled}
         onChange={(v) => setAlertPrefs({ quietHours: { ...ap.quietHours, enabled: v } })}
       />
       {ap.quietHours.enabled ? (
-        <View style={s.qhBox}>
+        <View style={[s.qhBox, { backgroundColor: colors.surface }]}>
           <View style={s.qhRow}>
             <View style={s.qhCol}>
-              <Text style={s.qhCap}>시작 시각</Text>
-              <View style={s.stepper}>
-                <Pressable onPress={() => stepHour('startHour', -1)} style={s.stepBtn}><Text style={s.stepBtnTxt}>-</Text></Pressable>
-                <Text style={s.stepVal}>{fmtHour(ap.quietHours.startHour)}</Text>
-                <Pressable onPress={() => stepHour('startHour', 1)} style={s.stepBtn}><Text style={s.stepBtnTxt}>+</Text></Pressable>
+              <Text style={[s.qhCap, { color: colors.textMuted }]}>시작 시각</Text>
+              <View style={[s.stepper, { backgroundColor: colors.bg, borderColor: colors.line }]}>
+                <Pressable onPress={() => stepHour('startHour', -1)} style={[s.stepBtn, { backgroundColor: colors.surface }]}>
+                  <Text style={[s.stepBtnTxt, { color: colors.text }]}>-</Text>
+                </Pressable>
+                <Text style={[s.stepVal, { color: colors.text }]}>{fmtHour(ap.quietHours.startHour)}</Text>
+                <Pressable onPress={() => stepHour('startHour', 1)} style={[s.stepBtn, { backgroundColor: colors.surface }]}>
+                  <Text style={[s.stepBtnTxt, { color: colors.text }]}>+</Text>
+                </Pressable>
               </View>
             </View>
-            <Text style={s.qhTilde}>~</Text>
+            <Text style={[s.qhTilde, { color: colors.textMuted }]}>~</Text>
             <View style={s.qhCol}>
-              <Text style={s.qhCap}>종료 시각</Text>
-              <View style={s.stepper}>
-                <Pressable onPress={() => stepHour('endHour', -1)} style={s.stepBtn}><Text style={s.stepBtnTxt}>-</Text></Pressable>
-                <Text style={s.stepVal}>{fmtHour(ap.quietHours.endHour)}</Text>
-                <Pressable onPress={() => stepHour('endHour', 1)} style={s.stepBtn}><Text style={s.stepBtnTxt}>+</Text></Pressable>
+              <Text style={[s.qhCap, { color: colors.textMuted }]}>종료 시각</Text>
+              <View style={[s.stepper, { backgroundColor: colors.bg, borderColor: colors.line }]}>
+                <Pressable onPress={() => stepHour('endHour', -1)} style={[s.stepBtn, { backgroundColor: colors.surface }]}>
+                  <Text style={[s.stepBtnTxt, { color: colors.text }]}>-</Text>
+                </Pressable>
+                <Text style={[s.stepVal, { color: colors.text }]}>{fmtHour(ap.quietHours.endHour)}</Text>
+                <Pressable onPress={() => stepHour('endHour', 1)} style={[s.stepBtn, { backgroundColor: colors.surface }]}>
+                  <Text style={[s.stepBtnTxt, { color: colors.text }]}>+</Text>
+                </Pressable>
               </View>
             </View>
           </View>
@@ -92,10 +174,16 @@ export default function SettingsScreen() {
               return (
                 <Pressable
                   key={lb}
-                  onPress={() => setAlertPrefs({ quietHours: { enabled: true, startHour: sh, endHour: eh } })}
-                  style={[s.chip, on && s.chipOn]}
+                  onPress={() => {
+                    tapSelect();
+                    setAlertPrefs({ quietHours: { enabled: true, startHour: sh, endHour: eh } });
+                  }}
+                  style={[
+                    s.chip,
+                    { backgroundColor: on ? colors.accent : colors.bg, borderColor: on ? colors.accent : colors.line },
+                  ]}
                 >
-                  <Text style={[s.chipTxt, on && s.chipTxtOn]}>{lb}</Text>
+                  <Text style={[s.chipTxt, { color: on ? colors.onAccent : colors.textSub }]}>{lb}</Text>
                 </Pressable>
               );
             })}
@@ -115,18 +203,24 @@ export default function SettingsScreen() {
       ))}
 
       <View style={s.dropBox}>
-        <Text style={s.dropTitle}>최소 가격 인하 조건</Text>
-        <Text style={s.dropSub}>너무 작은 변동 알림을 줄일 수 있어요</Text>
+        <Text style={[s.dropTitle, { color: colors.text }]}>최소 가격 인하 조건</Text>
+        <Text style={[s.dropSub, { color: colors.textMuted }]}>너무 작은 변동 알림을 줄일 수 있어요</Text>
         <View style={s.chipRow}>
           {DROP_CHIPS.map((c) => {
             const on = curDropId === c.id;
             return (
               <Pressable
                 key={c.id}
-                onPress={() => setAlertPrefs({ minDropWon: c.won, minDropPct: c.pct })}
-                style={[s.chip, on && s.chipOn]}
+                onPress={() => {
+                  tapSelect();
+                  setAlertPrefs({ minDropWon: c.won, minDropPct: c.pct });
+                }}
+                style={[
+                  s.chip,
+                  { backgroundColor: on ? colors.accent : colors.bg, borderColor: on ? colors.accent : colors.line },
+                ]}
               >
-                <Text style={[s.chipTxt, on && s.chipTxtOn]}>{c.label}</Text>
+                <Text style={[s.chipTxt, { color: on ? colors.onAccent : colors.textSub }]}>{c.label}</Text>
               </Pressable>
             );
           })}
@@ -134,63 +228,105 @@ export default function SettingsScreen() {
       </View>
 
       <Divider />
-      <T v="caption" style={s.label}>검색</T>
+
+      {/* 검색 & 데이터 관리 */}
+      <T v="caption" style={s.label}>검색 · 데이터 관리</T>
       <ListItem icon="location-outline" title="기본 지역" value={settings.region?.label || '전국'} onPress={() => router.push('/region')} />
+      <ListItem
+        icon="time-outline"
+        title="최근 검색어 비우기"
+        value={recentSearches.length + '개'}
+        onPress={() => {
+          tapLight();
+          clearRecentSearches();
+          showToast('최근 검색어를 비웠어요');
+        }}
+      />
+      <ListItem
+        icon="eye-outline"
+        title="최근 본 매물 비우기"
+        value={recentListings.length + '개'}
+        onPress={() => {
+          tapLight();
+          clearRecentListings();
+          showToast('최근 본 매물을 비웠어요');
+        }}
+      />
+      <ListItem
+        icon="sparkles-outline"
+        title="임시 캐시 비우기"
+        onPress={() => {
+          tapLight();
+          clearCache();
+          showToast('임시 캐시를 비웠어요');
+        }}
+      />
+
       <Divider />
-      <T v="caption" style={s.label}>정보</T>
-      <ListItem icon="shield-checkmark-outline" title="개인정보처리방침" onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)} />
+
+      {/* 앱 정보 & 지원 */}
+      <T v="caption" style={s.label}>앱 정보 · 지원</T>
+      <ListItem icon="information-circle-outline" title="앱 버전" value={'v' + version} />
+      <ListItem
+        icon="star-outline"
+        title="앱스토어 리뷰 남기기"
+        onPress={() => Linking.openURL(APP_STORE_REVIEW_URL).catch(() => WebBrowser.openBrowserAsync(APP_STORE_REVIEW_URL))}
+      />
+      <ListItem
+        icon="chatbubble-ellipses-outline"
+        title="문의 및 버그 제보"
+        onPress={() => WebBrowser.openBrowserAsync(CONTACT_URL)}
+      />
       <ListItem icon="document-text-outline" title="이용약관" onPress={() => WebBrowser.openBrowserAsync(TERMS_URL)} />
+      <ListItem icon="shield-checkmark-outline" title="개인정보처리방침" onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)} />
       <ListItem icon="globe-outline" title="중고중고 웹사이트" onPress={() => WebBrowser.openBrowserAsync(SITE)} />
-      <T v="caption" style={s.note}>매물 정보는 번개장터 · 중고나라 · 당근의 공개 검색 결과예요 · 채팅과 결제는 각 앱에서 직접 해 주세요</T>
+
+      <T v="caption" style={s.note}>
+        매물 정보는 번개장터 · 중고나라 · 당근의 공개 검색 결과예요 · 채팅과 결제는 각 앱에서 직접 해 주세요
+      </T>
       <Button label="추적 정보 모두 지우기" kind="text" onPress={reset} />
-      <T v="caption" muted style={{ textAlign: 'center' }}>중고중고 {Constants.expoConfig?.version || ''}</T>
+      <T v="caption" muted style={{ textAlign: 'center' }}>중고중고 v{version}</T>
     </ScrollView>
   );
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.bg },
+  screen: { flex: 1 },
   label: { paddingHorizontal: space.xl, paddingTop: space.xl, paddingBottom: space.xs },
   subLabel: { paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: space.xs },
+  themeWrap: { paddingHorizontal: space.xl, paddingTop: space.xs, paddingBottom: space.lg },
   note: { paddingHorizontal: space.xl, paddingVertical: space.lg },
   qhBox: {
     marginHorizontal: space.xl,
     marginBottom: space.md,
     padding: space.md,
     borderRadius: radius.card,
-    backgroundColor: color.surface,
     gap: 10,
   },
   qhRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   qhCol: { flex: 1, gap: 4 },
-  qhCap: { fontSize: 11.5, color: color.textMuted, fontWeight: '600' },
-  qhTilde: { fontSize: 16, fontWeight: '700', color: color.textMuted, marginTop: 16 },
+  qhCap: { fontSize: 11.5, fontWeight: '600' },
+  qhTilde: { fontSize: 16, fontWeight: '700', marginTop: 16 },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: color.bg,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: color.line,
     padding: 4,
   },
-  stepBtn: { width: 32, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 7, backgroundColor: color.surface },
-  stepBtnTxt: { fontSize: 16, fontWeight: '700', color: color.text },
-  stepVal: { fontSize: 14, fontWeight: '800', color: color.text, fontVariant: ['tabular-nums'] },
+  stepBtn: { width: 32, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 7 },
+  stepBtnTxt: { fontSize: 16, fontWeight: '700' },
+  stepVal: { fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
   dropBox: { paddingHorizontal: space.xl, paddingVertical: space.md, gap: 6 },
-  dropTitle: { fontSize: 15, fontWeight: '600', color: color.text },
-  dropSub: { fontSize: 12.5, color: color.textMuted, marginBottom: 4 },
+  dropTitle: { fontSize: 15, fontWeight: '600' },
+  dropSub: { fontSize: 12.5, marginBottom: 4 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: color.line,
-    backgroundColor: color.bg,
   },
-  chipOn: { backgroundColor: color.text, borderColor: color.text },
-  chipTxt: { fontSize: 12.5, fontWeight: '700', color: color.textSub },
-  chipTxtOn: { color: '#FFFFFF' },
+  chipTxt: { fontSize: 12.5, fontWeight: '700' },
 });

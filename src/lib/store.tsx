@@ -23,6 +23,7 @@ function mergeAlertPrefs(raw?: Partial<AlertPrefs>): AlertPrefs {
   };
 }
 import { analyze } from './market';
+import { ThemeProvider, type ThemeMode } from './theme';
 import { uid, won, man } from './format';
 import { localNotify, registerForPush, type PushResult } from './push';
 
@@ -48,6 +49,7 @@ export interface Settings {
   notify: { newListing: boolean; belowTarget: boolean; belowMarket: boolean; priceChange: boolean; status: boolean };
   alertPrefs: AlertPrefs;
   region: { id: string; label: string } | null;
+  themeMode?: ThemeMode;
 }
 interface Persisted {
   v: 1;
@@ -62,6 +64,8 @@ interface Persisted {
   lastSeenEventAt: number;
   settings: Settings;
   lastRefresh: number;
+  recentSearches?: string[];
+  recentListings?: Listing[];
 }
 
 const KEY = 'jj_app_state_v1';
@@ -107,6 +111,18 @@ interface Ctx extends Persisted {
   enablePush(): Promise<PushResult>;
   resetAll(): Promise<void>;
   historyFor(id: string): Promise<HistoryPoint[]>;
+  recentSearches: string[];
+  recentListings: Listing[];
+  addRecentSearch(q: string): void;
+  removeRecentSearch(q: string): void;
+  clearRecentSearches(): void;
+  addRecentListing(item: Listing): void;
+  clearRecentListings(): void;
+  clearCache(): void;
+  themeMode: ThemeMode;
+  setThemeMode(mode: ThemeMode): void;
+  toast: { id: number; text: string } | null;
+  showToast(text: string): void;
 }
 
 const StoreCtx = createContext<Ctx | null>(null);
@@ -152,6 +168,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [push, setPush] = useState<PushResult | null>(null);
+  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ref = useRef(s);
   ref.current = s;
 
@@ -477,6 +495,55 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return local;
   }, []);
 
+  const showToast = useCallback((text: string) => {
+    const id = Date.now();
+    setToast({ id, text });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => {
+      setToast((cur) => (cur?.id === id ? null : cur));
+    }, 2200);
+  }, []);
+
+  const addRecentSearch = useCallback((raw: string) => {
+    const q = String(raw || '').trim();
+    if (!q) return;
+    update((p) => {
+      const prev = p.recentSearches || [];
+      const next = [q, ...prev.filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 15);
+      return { ...p, recentSearches: next };
+    });
+  }, [update]);
+
+  const removeRecentSearch = useCallback((q: string) => {
+    update((p) => ({ ...p, recentSearches: (p.recentSearches || []).filter((x) => x !== q) }));
+  }, [update]);
+
+  const clearRecentSearches = useCallback(() => {
+    update((p) => ({ ...p, recentSearches: [] }));
+  }, [update]);
+
+  const addRecentListing = useCallback((item: Listing) => {
+    if (!item || !item.url) return;
+    update((p) => {
+      const prev = p.recentListings || [];
+      const next = [item, ...prev.filter((x) => x.url !== item.url)].slice(0, 20);
+      return { ...p, recentListings: next };
+    });
+  }, [update]);
+
+  const clearRecentListings = useCallback(() => {
+    update((p) => ({ ...p, recentListings: [] }));
+  }, [update]);
+
+  const clearCache = useCallback(() => {
+    update((p) => ({ ...p, modelState: {}, localHistory: {} }));
+  }, [update]);
+
+  const themeMode: ThemeMode = s.settings.themeMode || 'system';
+  const setThemeMode = useCallback((mode: ThemeMode) => {
+    update((p) => ({ ...p, settings: { ...p.settings, themeMode: mode } }));
+  }, [update]);
+
   const value: Ctx = {
     ...s,
     ready,
@@ -508,8 +575,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       update(() => n);
     },
     historyFor,
+    recentSearches: s.recentSearches || [],
+    recentListings: s.recentListings || [],
+    addRecentSearch,
+    removeRecentSearch,
+    clearRecentSearches,
+    addRecentListing,
+    clearRecentListings,
+    clearCache,
+    themeMode,
+    setThemeMode,
+    toast,
+    showToast,
   };
-  return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;
+  return (
+    <StoreCtx.Provider value={value}>
+      <ThemeProvider mode={themeMode}>{children}</ThemeProvider>
+    </StoreCtx.Provider>
+  );
 }
 
 export function eventTitle(e: WatchEvent): string {

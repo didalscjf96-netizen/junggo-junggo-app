@@ -1,11 +1,36 @@
 /**
- * 중고중고 디자인 시스템 — 크림·무신사 스타일 블랙/화이트 선화 톤.
- * 흰 캔버스(#FFFFFF) + 볼드 잉크(#141418) + 중립 서피스(#F6F6F7) + 플랫폼 포인트 컬러.
+ * 중고중고 디자인 시스템 — 크림·무신사 스타일 블랙/화이트 선화 톤 (라이트 + 다크 모드 지원)
  */
-import { Platform, type TextStyle, type ViewStyle } from 'react-native';
+import React, { createContext, useContext, useMemo } from 'react';
+import { Platform, useColorScheme, type TextStyle, type ViewStyle } from 'react-native';
 
-export const color = {
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+export interface ThemeColors {
+  bg: string;
+  card: string;
+  surface: string;
+  surfacePressed: string;
+  text: string;
+  textSub: string;
+  textMuted: string;
+  line: string;
+  lineStrong: string;
+  accent: string;
+  accentSoft: string;
+  onAccent: string;
+  deal: string;
+  dealSoft: string;
+  heart: string;
+  down: string;
+  up: string;
+  overlay: string;
+  transparent: string;
+}
+
+export const lightColors: ThemeColors = {
   bg: '#FFFFFF',
+  card: '#FFFFFF',
   surface: '#F6F6F7',
   surfacePressed: '#ECECEF',
   text: '#141418',
@@ -23,7 +48,32 @@ export const color = {
   up: '#EF4444',
   overlay: 'rgba(20,20,24,0.45)',
   transparent: 'transparent',
-} as const;
+};
+
+export const darkColors: ThemeColors = {
+  bg: '#0E0E11',
+  card: '#16161B',
+  surface: '#1C1C22',
+  surfacePressed: '#26262E',
+  text: '#F5F5F7',
+  textSub: '#A1A1AA',
+  textMuted: '#71717A',
+  line: '#27272F',
+  lineStrong: '#F5F5F7',
+  accent: '#F5F5F7',
+  accentSoft: '#23232B',
+  onAccent: '#0E0E11',
+  deal: '#34D399',
+  dealSoft: '#064E3B',
+  heart: '#F87171',
+  down: '#60A5FA',
+  up: '#F87171',
+  overlay: 'rgba(0,0,0,0.68)',
+  transparent: 'transparent',
+};
+
+/** 레거시 정적 참조용 기본 라이트 팔레트 */
+export const color = lightColors;
 
 export interface PlatformStyle {
   label: string;
@@ -32,12 +82,45 @@ export interface PlatformStyle {
   soft: string;
 }
 
-export function platformStyle(site: string): PlatformStyle {
-  if (site.includes('당근')) return { label: '당근', solid: '#FF6F0F', text: '#E65D00', soft: '#FFF3EC' };
-  if (site.includes('번개')) return { label: '번개장터', solid: '#E52528', text: '#D31E21', soft: '#FEECEC' };
-  if (site.includes('중고')) return { label: '중고나라', solid: '#00C471', text: '#009E5B', soft: '#E8FBF2' };
-  if (site.includes('쿠팡')) return { label: '쿠팡 반품', solid: '#0074E9', text: '#0062C4', soft: '#EBF4FF' };
-  return { label: site || '마켓', solid: '#141418', text: '#374151', soft: '#F3F4F6' };
+export function platformStyle(site: string, isDark = false): PlatformStyle {
+  if (site.includes('당근')) return { label: '당근', solid: '#FF6F0F', text: isDark ? '#FF8F40' : '#E65D00', soft: isDark ? '#2E1A0C' : '#FFF3EC' };
+  if (site.includes('번개')) return { label: '번개장터', solid: '#E52528', text: isDark ? '#FF6B6E' : '#D31E21', soft: isDark ? '#2F1415' : '#FEECEC' };
+  if (site.includes('중고')) return { label: '중고나라', solid: '#00C471', text: isDark ? '#34D399' : '#009E5B', soft: isDark ? '#0B2B1D' : '#E8FBF2' };
+  if (site.includes('쿠팡')) return { label: '쿠팡 반품', solid: '#0074E9', text: isDark ? '#60A5FA' : '#0062C4', soft: isDark ? '#0D223A' : '#EBF4FF' };
+  return { label: site || '마켓', solid: isDark ? '#F5F5F7' : '#141418', text: isDark ? '#D4D4D8' : '#374151', soft: isDark ? '#23232B' : '#F3F4F6' };
+}
+
+interface ThemeCtxValue {
+  mode: ThemeMode;
+  isDark: boolean;
+  colors: ThemeColors;
+  platformStyle: (site: string) => PlatformStyle;
+}
+
+const ThemeCtx = createContext<ThemeCtxValue>({
+  mode: 'system',
+  isDark: false,
+  colors: lightColors,
+  platformStyle: (site: string) => platformStyle(site, false),
+});
+
+export function ThemeProvider({ mode, children }: { mode: ThemeMode; children: React.ReactNode }) {
+  const sys = useColorScheme();
+  const isDark = mode === 'dark' || (mode === 'system' && sys === 'dark');
+  const value = useMemo<ThemeCtxValue>(
+    () => ({
+      mode,
+      isDark,
+      colors: isDark ? darkColors : lightColors,
+      platformStyle: (site: string) => platformStyle(site, isDark),
+    }),
+    [mode, isDark],
+  );
+  return React.createElement(ThemeCtx.Provider, { value }, children);
+}
+
+export function useTheme(): ThemeCtxValue {
+  return useContext(ThemeCtx);
 }
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 } as const;

@@ -4,8 +4,9 @@ import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { StoreProvider } from '@/lib/store';
-import { color, type } from '@/lib/theme';
+import { type, useTheme } from '@/lib/theme';
 import { openListing } from '@/components/ListingRow';
+import { ToastHost } from '@/components/Toast';
 
 function useNotificationTaps() {
   useEffect(() => {
@@ -23,18 +24,18 @@ function useNotificationTaps() {
   }, []);
 }
 
-export default function RootLayout() {
-  useNotificationTaps();
+function RootStack() {
+  const { colors, isDark } = useTheme();
   return (
-    <StoreProvider>
-      <StatusBar style="dark" />
+    <>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
-          headerTintColor: color.text,
-          headerTitleStyle: { fontSize: type.body1.fontSize, fontWeight: '700' },
+          headerTintColor: colors.text,
+          headerTitleStyle: { fontSize: type.body1.fontSize, fontWeight: '700', color: colors.text },
           headerShadowVisible: false,
-          headerStyle: { backgroundColor: color.bg },
-          contentStyle: { backgroundColor: color.bg },
+          headerStyle: { backgroundColor: colors.bg },
+          contentStyle: { backgroundColor: colors.bg },
           headerBackButtonDisplayMode: 'minimal',
         }}
       >
@@ -45,6 +46,16 @@ export default function RootLayout() {
         <Stack.Screen name="track/new" options={{ presentation: 'modal', title: '관심 물건 추적' }} />
         <Stack.Screen name="region" options={{ presentation: 'modal', title: '지역 설정' }} />
       </Stack>
+      <ToastHost />
+    </>
+  );
+}
+
+export default function RootLayout() {
+  useNotificationTaps();
+  return (
+    <StoreProvider>
+      <RootStack />
     </StoreProvider>
   );
 }

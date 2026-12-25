@@ -1,22 +1,24 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AlertsTabIcon, HomeTabIcon, SettingsTabIcon, TrackTabIcon } from '@/components/Icons';
-import { color, size, space, type } from '@/lib/theme';
+import { size, space, type, useTheme } from '@/lib/theme';
 import { useStore } from '@/lib/store';
+import { AlertsTabIcon, HomeTabIcon, SettingsTabIcon, TrackTabIcon } from '@/components/Icons';
 
-export default function TabsLayout() {
-  const { unread } = useStore();
+export default function TabLayout() {
   const insets = useSafeAreaInsets();
+  const { unread } = useStore();
+  const { colors } = useTheme();
+
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: color.text,
-        tabBarInactiveTintColor: color.textMuted,
+        tabBarActiveTintColor: colors.text,
+        tabBarInactiveTintColor: colors.textMuted,
         tabBarLabelStyle: { fontSize: 10.5, fontWeight: '600', marginTop: 1 },
         tabBarStyle: {
-          backgroundColor: color.bg,
-          borderTopColor: color.line,
+          backgroundColor: colors.bg,
+          borderTopColor: colors.line,
           borderTopWidth: 1,
           height: size.tabBar + insets.bottom,
           paddingTop: 6,
@@ -24,9 +26,9 @@ export default function TabsLayout() {
         },
         headerShadowVisible: false,
         headerTitleAlign: 'left',
-        headerTitleStyle: { fontSize: type.h2.fontSize, fontWeight: '800', color: color.text, letterSpacing: -0.5 },
-        headerStyle: { backgroundColor: color.bg },
-        sceneStyle: { backgroundColor: color.bg },
+        headerTitleStyle: { fontSize: type.h2.fontSize, fontWeight: '800', color: colors.text, letterSpacing: -0.5 },
+        headerStyle: { backgroundColor: colors.bg },
+        sceneStyle: { backgroundColor: colors.bg },
       }}
     >
       <Tabs.Screen
@@ -51,7 +53,7 @@ export default function TabsLayout() {
           title: '알림',
           headerTitle: '알림',
           tabBarBadge: unread ? (unread > 99 ? '99+' : unread) : undefined,
-          tabBarBadgeStyle: { backgroundColor: color.text, color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
+          tabBarBadgeStyle: { backgroundColor: colors.accent, color: colors.onAccent, fontSize: 10, fontWeight: '700' },
           tabBarIcon: ({ focused, color: c }) => <AlertsTabIcon active={focused} tint={c as string} size={22} />,
         }}
       />

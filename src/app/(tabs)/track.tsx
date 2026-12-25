@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useStore } from '@/lib/store';
-import { color, radius, space } from '@/lib/theme';
+import { color, radius, space, useTheme } from '@/lib/theme';
+import { tapLight, tapWarning } from '@/lib/haptics';
 import { ago, won } from '@/lib/format';
 import { Delta, Empty, Icon, IconButton, Row, Segmented, T } from '@/components/ui';
 import { Sparkline } from '@/components/Chart';
@@ -26,7 +27,9 @@ export default function Track() {
     toggleModelAlertPaused,
     removeListing,
     removeModel,
+    showToast,
   } = useStore();
+  const { colors } = useTheme();
   const [tab, setTab] = useState<Tab>(p.tab === 'model' ? 'model' : 'listing');
   useEffect(() => { if (p.tab === 'model' || p.tab === 'listing') setTab(p.tab); }, [p.tab]);
 
@@ -48,7 +51,7 @@ export default function Track() {
   };
 
   return (
-    <View style={s.screen}>
+    <View style={[s.screen, { backgroundColor: colors.bg }]}>
       <Stack.Screen options={{}} />
       <View style={s.top}>
         <Segmented<Tab>
@@ -64,15 +67,15 @@ export default function Track() {
               style={({ pressed }) => [s.setLink, pressed && { opacity: 0.6 }]}
               accessibilityRole="button"
             >
-              <Icon name="notifications-outline" size={14} tint={color.textSub} />
-              <Text style={s.setLinkText}>{muted ? '전체 알림 꺼짐' : '알림 설정'}</Text>
+              <Icon name="notifications-outline" size={14} tint={colors.textSub} />
+              <Text style={[s.setLinkText, { color: colors.textSub }]}>{muted ? '전체 알림 꺼짐' : '알림 설정'}</Text>
             </Pressable>
             {tab === 'model' ? <IconButton name="add-outline" label="관심 물건 추가" onPress={() => router.push('/track/new')} /> : null}
           </View>
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingBottom: space.xl * 2 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={color.text} />}>
+      <ScrollView contentContainerStyle={{ paddingBottom: space.xl * 2 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={colors.text} />}>
         {tab === 'listing' ? (
           listings.length === 0 ? (
             <Empty title="추적 중인 매물이 없어요" sub="매물 상세에서 '이 매물 추적'을 누르면 그 매물의 가격·예약·판매완료를 알려드려요" />
@@ -86,7 +89,7 @@ export default function Track() {
             const diff = price - l.price;
             const pctDiff = l.price ? Math.round((price / l.price - 1) * 1000) / 10 : 0;
             return (
-              <View key={l.id} style={[s.cardWrap, paused && s.cardPaused]}>
+              <View key={l.id} style={[s.cardWrap, { borderBottomColor: colors.line }, paused && s.cardPaused]}>
                 <Row
                   thumb={l.image}
                   dim={dead || paused}
@@ -131,19 +134,19 @@ export default function Track() {
                   ) : null}
                   <View style={{ flex: 1 }} />
                   <Pressable
-                    onPress={() => toggleListingAlertPaused(l.id)}
-                    style={({ pressed }) => [s.actBtn, paused && s.actBtnMuted, pressed && { opacity: 0.7 }]}
+                    onPress={() => { tapLight(); toggleListingAlertPaused(l.id); showToast(paused ? '이 매물 알림을 켰어요' : '이 매물 알림을 껐어요'); }}
+                    style={({ pressed }) => [s.actBtn, { borderColor: colors.line, backgroundColor: colors.bg }, paused && { backgroundColor: colors.surface }, pressed && { opacity: 0.7 }]}
                     accessibilityRole="button"
                   >
-                    <Icon name={paused ? 'notifications-outline' : 'notifications-off-outline'} size={14} tint={color.text} />
-                    <Text style={s.actBtnText}>{paused ? '알림 켜기' : '알림 끄기'}</Text>
+                    <Icon name={paused ? 'notifications-outline' : 'notifications-off-outline'} size={14} tint={colors.text} />
+                    <Text style={[s.actBtnText, { color: colors.text }]}>{paused ? '알림 켜기' : '알림 끄기'}</Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => confirmDelete(l.title, () => removeListing(l.id))}
-                    style={({ pressed }) => [s.actBtn, s.actBtnDanger, pressed && { opacity: 0.7 }]}
+                    onPress={() => confirmDelete(l.title, () => { tapWarning(); removeListing(l.id); showToast('매물 추적을 삭제했어요'); })}
+                    style={({ pressed }) => [s.actBtn, s.actBtnDanger, { backgroundColor: colors.bg }, pressed && { opacity: 0.7 }]}
                     accessibilityRole="button"
                   >
-                    <Icon name="trash-outline" size={14} tint={color.up} />
+                    <Icon name="trash-outline" size={14} tint={colors.up} />
                     <Text style={[s.actBtnText, { color: color.up }]}>삭제</Text>
                   </Pressable>
                 </View>
@@ -159,7 +162,7 @@ export default function Track() {
           const newN = st?.newUrls.length || 0;
           const paused = !!m.paused;
           return (
-            <View key={m.id} style={[s.cardWrap, paused && s.cardPaused]}>
+            <View key={m.id} style={[s.cardWrap, { borderBottomColor: colors.line }, paused && s.cardPaused]}>
               <Row
                 dim={paused}
                 title={m.q}
@@ -177,19 +180,19 @@ export default function Track() {
                 ) : null}
                 <View style={{ flex: 1 }} />
                 <Pressable
-                  onPress={() => toggleModelAlertPaused(m.id)}
-                  style={({ pressed }) => [s.actBtn, paused && s.actBtnMuted, pressed && { opacity: 0.7 }]}
+                  onPress={() => { tapLight(); toggleModelAlertPaused(m.id); showToast(paused ? '시세 알림을 켰어요' : '시세 알림을 껐어요'); }}
+                  style={({ pressed }) => [s.actBtn, { borderColor: colors.line, backgroundColor: colors.bg }, paused && { backgroundColor: colors.surface }, pressed && { opacity: 0.7 }]}
                   accessibilityRole="button"
                 >
-                  <Icon name={paused ? 'notifications-outline' : 'notifications-off-outline'} size={14} tint={color.text} />
-                  <Text style={s.actBtnText}>{paused ? '알림 켜기' : '알림 끄기'}</Text>
+                  <Icon name={paused ? 'notifications-outline' : 'notifications-off-outline'} size={14} tint={colors.text} />
+                  <Text style={[s.actBtnText, { color: colors.text }]}>{paused ? '알림 켜기' : '알림 끄기'}</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => confirmDelete(m.q + ' 시세 추적을 삭제할까요?', () => removeModel(m.id))}
-                  style={({ pressed }) => [s.actBtn, s.actBtnDanger, pressed && { opacity: 0.7 }]}
+                  style={({ pressed }) => [s.actBtn, s.actBtnDanger, { backgroundColor: colors.bg }, pressed && { opacity: 0.7 }]}
                   accessibilityRole="button"
                 >
-                  <Icon name="trash-outline" size={14} tint={color.up} />
+                  <Icon name="trash-outline" size={14} tint={colors.up} />
                   <Text style={[s.actBtnText, { color: color.up }]}>삭제</Text>
                 </Pressable>
               </View>

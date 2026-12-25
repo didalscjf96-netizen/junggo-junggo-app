@@ -8,7 +8,7 @@ import {
   type CoupangReturnItem,
   type CoupangReturnResponse,
 } from '@/lib/coupang';
-import { color, platformStyle, radius, space } from '@/lib/theme';
+import { color, radius, space, useTheme } from '@/lib/theme';
 import { won } from '@/lib/format';
 import { Sheet, T } from '@/components/ui';
 import { EmptyPhotoIcon } from './Icons';
@@ -24,6 +24,7 @@ const tagOf = (it: CoupangReturnItem) => '반품' + (it.returnCount ? ' ' + it.r
 
 export function CoupangReturnSection({ query, result, loading, onSelectCategory }: CoupangReturnSectionProps) {
   const [selected, setSelected] = useState<CoupangReturnItem | null>(null);
+  const { colors, platformStyle } = useTheme();
   const pf = platformStyle('쿠팡 반품');
   const items = result?.items || [];
 
@@ -40,7 +41,7 @@ export function CoupangReturnSection({ query, result, loading, onSelectCategory 
     <View style={s.wrap}>
       {loading ? (
         <View style={s.loadingBox}>
-          <ActivityIndicator color={color.text} />
+          <ActivityIndicator color={colors.text} />
           <T v="body2" sub style={{ marginTop: space.md }}>
             쿠팡 반품 최저가를 찾는 중이에요
           </T>
@@ -51,7 +52,7 @@ export function CoupangReturnSection({ query, result, loading, onSelectCategory 
       ) : items.length > 0 ? (
         <>
           <View style={s.metaRow}>
-            <Text style={s.metaText}>쿠팡 반품 최저가 낮은 순 · {items.length}건 (중고 시세와 별도)</Text>
+            <Text style={[s.metaText, { color: colors.textSub }]}>쿠팡 반품 최저가 낮은 순 · {items.length}건 (중고 시세와 별도)</Text>
           </View>
           <View style={s.grid}>
             {pairs.map((pair, idx) => (
@@ -78,10 +79,10 @@ export function CoupangReturnSection({ query, result, loading, onSelectCategory 
                         </View>
                       </View>
                       <View style={s.body}>
-                        <Text style={s.title} numberOfLines={2}>
+                        <Text style={[s.title, { color: colors.text }]} numberOfLines={2}>
                           {it.title}
                         </Text>
-                        <Text style={s.price} numberOfLines={1}>
+                        <Text style={[s.price, { color: colors.text }]} numberOfLines={1}>
                           {won(it.price)} <Text style={s.priceTag}>반품 최저가</Text>
                         </Text>
                         {it.newPrice ? (

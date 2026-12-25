@@ -9,6 +9,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   TextInput,
   StyleSheet,
   Text,
@@ -19,11 +20,13 @@ import { Stack, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as WebBrowser from 'expo-web-browser';
+import * as Clipboard from 'expo-clipboard';
 import * as api from '@/lib/api';
 import { getSelectedListing } from '@/lib/listingNav';
-import { condOf } from '@/lib/market';
+import { condOf, isReliableDeal } from '@/lib/market';
 import { useStore } from '@/lib/store';
-import { color, platformStyle, radius, space } from '@/lib/theme';
+import { color, radius, space, useTheme } from '@/lib/theme';
+import { tapLight, tapSuccess } from '@/lib/haptics';
 import { man, won } from '@/lib/format';
 import { Empty, T } from '@/components/ui';
 import type { ListingWatch } from '@/lib/api';
@@ -33,7 +36,8 @@ export default function ListingDetail() {
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
   const payload = getSelectedListing();
-  const { isWatched, toggleListing, listings, listingState, setListingTargetPrice , toggleListingAlertPaused } = useStore();
+  const { isWatched, toggleListing, listings, listingState, setListingTargetPrice, toggleListingAlertPaused, addRecentListing, showToast } = useStore();
+  const { colors, isDark, platformStyle } = useTheme();
   const [targetOpen, setTargetOpen] = useState(false);
   const [targetInput, setTargetInput] = useState('');
 
@@ -44,6 +48,10 @@ export default function ListingDetail() {
 
   const listingUrl = payload?.listing.url || '';
   const listingSite = payload?.listing.site || '';
+
+  useEffect(() => {
+    if (payload?.listing?.url) addRecentListing(payload.listing);
+  }, [listingUrl]);
 
   useEffect(() => {
     let alive = true;
@@ -81,7 +89,7 @@ export default function ListingDetail() {
 
   if (!payload) {
     return (
-      <View style={s.screen}>
+      <View style={[s.screen, { backgroundColor: colors.bg }]}>
         <Stack.Screen options={{ title: '상품 상세' }} />
         <Empty title="매물 정보를 찾을 수 없어요" action="돌아가기" onAction={() => router.back()} />
       </View>
@@ -101,10 +109,37 @@ export default function ListingDetail() {
   };
   const applyTarget = (v: number | null) => {
     if (!watch) return;
-    setListingTargetPrice(watch.id, v && v > 0 ? Math.round(v) : null);
+    const clean = v && v > 0 ? Math.round(v) : null;
+    setListingTargetPrice(watch.id, clean);
     setTargetOpen(false);
+    tapSuccess();
+    showToast(clean ? '목표가를 ' + won(clean) + '으로 저장했어요' : '목표가를 해제했어요');
   };
-  const toggleTrack = () => toggleListing(listing, q);
+  const toggleTrack = () => {
+    const next = !saved;
+    if (next) tapSuccess();
+    else tapLight();
+    toggleListing(listing, q);
+    showToast(next ? '이 매물 추적을 시작했어요' : '매물 추적을 해제했어요');
+  };
+  const handleCopyLink = async () => {
+    try {
+      await Clipboard.setStringAsync(listing.url);
+      tapSuccess();
+      showToast('링크를 복사했어요');
+    } catch {
+      showToast('링크 복사에 실패했어요');
+    }
+  };
+  const handleShare = async () => {
+    tapLight();
+    try {
+      await Share.share({
+        message: listing.title + ' · ' + won(listing.price) + '\n' + listing.url,
+        url: listing.url,
+      });
+    } catch {}
+  };
 
   // 시세 비교 계산
   const hasStats = !!stats && stats.median > 0;
@@ -114,18 +149,28 @@ export default function ListingDetail() {
   const diff = hasStats ? listing.price - median : 0;
   const diffPct = hasStats && median > 0 ? Math.round((diff / median) * 100) : 0;
 
-  let verdictText = '현재 시세와 비슷해요';
-  let verdictColor: string = color.text;
-  let verdictBg: string = color.surface;
+  let verdictText = '시세 적정 범위예요';
+  let verdictColor: string = colors.text;
+  let verdictBg: string = colors.surface;
+  let priceBadgeText = '';
   if (hasStats) {
-    if (diffPct <= -5 && Math.abs(diff) >= 3000) {
-      verdictText = `시세보다 ${won(Math.abs(diff))} 저렴해요 (${diffPct}%)`;
-      verdictColor = color.deal;
-      verdictBg = color.dealSoft;
+    if (median >= 80_000 && listing.price < median * 0.35) {
+      verdictText = '시세 대비 크게 낮은 가격이에요 (구성·상태를 확인해 보세요)';
+      priceBadgeText = '시세 대비 크게 낮은 가격이에요';
+      verdictColor = colors.textSub;
+      verdictBg = colors.surface;
+    } else if (isReliableDeal(listing.price, median) && diffPct <= -3 && Math.abs(diff) >= 3000) {
+      verdictText = `평균 시세(${man(median)}원)보다 ${Math.abs(diffPct)}% 싸요`;
+      priceBadgeText = verdictText;
+      verdictColor = colors.deal;
+      verdictBg = colors.dealSoft;
     } else if (diffPct >= 5 && Math.abs(diff) >= 3000) {
-      verdictText = `시세보다 ${won(Math.abs(diff))} 높아요 (+${diffPct}%)`;
-      verdictColor = color.up;
-      verdictBg = '#FEF2F2';
+      verdictText = `평균 시세보다 ${diffPct}% 높아요`;
+      priceBadgeText = verdictText;
+      verdictColor = colors.textSub;
+      verdictBg = colors.surface;
+    } else {
+      priceBadgeText = '시세 적정 범위예요';
     }
   }
 
@@ -169,19 +214,27 @@ export default function ListingDetail() {
   const displayIdx = Math.min(photoIdx, Math.max(0, photos.length - 1));
 
   return (
-    <View style={s.screen}>
+    <View style={[s.screen, { backgroundColor: colors.bg }]}>
       <Stack.Screen
         options={{
           title: '',
           headerRight: () => (
-            <Pressable
-              onPress={toggleTrack}
-              hitSlop={10}
-              accessibilityLabel={saved ? '이 매물 추적 해제' : '이 매물 추적'}
-              style={s.headerBtn}
-            >
-              <Ionicons name={saved ? 'notifications' : 'notifications-outline'} size={22} color={color.text} />
-            </Pressable>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Pressable onPress={handleCopyLink} hitSlop={8} accessibilityLabel="링크 복사" style={s.headerBtn}>
+                <Ionicons name="link-outline" size={21} color={colors.text} />
+              </Pressable>
+              <Pressable onPress={handleShare} hitSlop={8} accessibilityLabel="매물 공유" style={s.headerBtn}>
+                <Ionicons name="share-outline" size={21} color={colors.text} />
+              </Pressable>
+              <Pressable
+                onPress={toggleTrack}
+                hitSlop={8}
+                accessibilityLabel={saved ? '이 매물 추적 해제' : '이 매물 추적'}
+                style={s.headerBtn}
+              >
+                <Ionicons name={saved ? 'notifications' : 'notifications-outline'} size={21} color={colors.text} />
+              </Pressable>
+            </View>
           ),
         }}
       />
@@ -227,14 +280,14 @@ export default function ListingDetail() {
         </View>
 
         {/* 기본 정보 */}
-        <View style={s.section}>
+        <View style={[s.section, { backgroundColor: colors.bg }]}>
           <View style={s.badgeRow}>
             <View style={[s.pfPill, { backgroundColor: pf.soft }]}>
               <View style={[s.pfDot, { backgroundColor: pf.solid }]} />
               <Text style={[s.pfPillText, { color: pf.text }]}>{pf.label}</Text>
             </View>
-            <View style={s.condPill}>
-              <Text style={s.condText}>{detail?.condition || cond}</Text>
+            <View style={[s.condPill, { backgroundColor: colors.surface }]}>
+              <Text style={[s.condText, { color: colors.textSub }]}>{detail?.condition || cond}</Text>
             </View>
             {listing.status && listing.status !== '판매중' ? (
               <View style={s.statusPill}>
@@ -243,16 +296,21 @@ export default function ListingDetail() {
             ) : null}
           </View>
 
-          <Text style={s.title}>{listing.title}</Text>
+          <Text style={[s.title, { color: colors.text }]}>{listing.title}</Text>
 
           <View style={s.priceRow}>
-            <Text style={s.price}>{won(listing.price)}</Text>
+            <Text style={[s.price, { color: colors.text }]}>{won(listing.price)}</Text>
             {savedPrice && savedPrice !== listing.price ? (
-              <Text style={[s.savedDelta, { color: listing.price < savedPrice ? color.down : color.up }]}>
+              <Text style={[s.savedDelta, { color: listing.price < savedPrice ? colors.down : colors.up }]}>
                 추적 시작가 {won(savedPrice)}
               </Text>
             ) : null}
           </View>
+          {priceBadgeText ? (
+            <View style={[s.priceCmpPill, { backgroundColor: verdictBg }]}>
+              <Text style={[s.priceCmpText, { color: verdictColor }]}>{priceBadgeText}</Text>
+            </View>
+          ) : null}
 
           <View style={s.metaRow}>
             {listing.region || detail?.location ? (
@@ -291,18 +349,18 @@ export default function ListingDetail() {
               state={wState}
               targetPrice={targetPrice}
               onEditTarget={openTargetSheet}
-              onTogglePause={() => toggleListingAlertPaused(watch.id)}
+              onTogglePause={() => { tapLight(); toggleListingAlertPaused(watch.id); showToast(watch.paused ? '이 매물 알림을 켰어요' : '이 매물 알림을 껐어요'); }}
               onStop={toggleTrack}
             />
           )}
         </View>
 
-        <View style={s.divider} />
+        <View style={[s.divider, { backgroundColor: colors.surface }]} />
 
         {/* 판매자 설명 & 상세 정보 */}
-        <View style={s.section}>
+        <View style={[s.section, { backgroundColor: colors.bg }]}>
           <View style={s.cardHead}>
-            <Text style={s.sectionTitle}>판매자 설명</Text>
+            <Text style={[s.sectionTitle, { color: colors.text }]}>판매자 설명</Text>
             {detailLoading ? <Text style={s.sampleCount}>불러오는 중</Text> : null}
           </View>
 
@@ -325,7 +383,7 @@ export default function ListingDetail() {
             </View>
           ) : detail?.description ? (
             <View style={s.descBox}>
-              <Text style={s.descText}>{detail.description}</Text>
+              <Text style={[s.descText, { color: colors.text }]}>{detail.description}</Text>
             </View>
           ) : (
             <View style={s.descBox}>
@@ -334,12 +392,12 @@ export default function ListingDetail() {
           )}
         </View>
 
-        <View style={s.divider} />
+        <View style={[s.divider, { backgroundColor: colors.surface }]} />
 
         {/* 시세 비교 분석 카드 */}
-        <View style={s.section}>
+        <View style={[s.section, { backgroundColor: colors.bg }]}>
           <View style={s.cardHead}>
-            <Text style={s.sectionTitle}>시세 비교 분석</Text>
+            <Text style={[s.sectionTitle, { color: colors.text }]}>시세 비교 분석</Text>
             {hasStats ? <Text style={s.sampleCount}>매물 {stats.count}건 기준</Text> : null}
           </View>
 
@@ -397,7 +455,7 @@ export default function ListingDetail() {
       </ScrollView>
 
       {/* 하단 고정 액션 바 */}
-      <View style={[s.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+      <View style={[s.bottomBar, { backgroundColor: colors.bg, borderTopColor: colors.line, paddingBottom: Math.max(insets.bottom, 12) }]}>
         <Pressable
           onPress={toggleTrack}
           style={({ pressed }) => [s.subActionBtn, saved && s.subActionBtnOn, pressed && { opacity: 0.85 }]}
@@ -435,7 +493,7 @@ export default function ListingDetail() {
           <Pressable style={s.sheetOverlay} onPress={() => setTargetOpen(false)} />
           <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
             <View style={s.sheetGrabber} />
-            <Text style={s.sheetTitle}>목표가 설정</Text>
+            <Text style={[s.sheetTitle, { color: colors.text }]}>목표가 설정</Text>
             <Text style={s.sheetSub}>이 가격 이하로 내리면 알림</Text>
             <View style={s.quickRow}>
               {[5, 10, 15].map((pctOff) => {
@@ -457,7 +515,7 @@ export default function ListingDetail() {
                 placeholder="원하는 가격"
                 placeholderTextColor={color.textMuted}
                 keyboardType="number-pad"
-                style={s.input}
+                style={[s.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.line }]}
               />
               <Text style={s.inputUnit}>원</Text>
             </View>
@@ -513,9 +571,10 @@ function ListingTrackCard({
   const hist = (state?.history && state.history.length ? state.history : [{ t: watch.addedAt, price: init, status: watch.status }]).slice(-8);
   const rows = hist.map((h, k) => ({ ...h, prev: k > 0 ? hist[k - 1] : null })).reverse();
   const reached = !!targetPrice && cur > 0 && cur <= targetPrice;
+  const { colors, isDark } = useTheme();
   const dead = status === '판매완료' || status === '삭제됨';
   return (
-    <View style={s.trackCard}>
+    <View style={[s.trackCard, { backgroundColor: isDark ? '#18181D' : '#FFFFFF', borderColor: colors.line }]}>
       <View style={s.trackHead}>
         <View style={[s.trackBadge, watch.paused && { backgroundColor: '#FFF4E0' }]}>
           <Ionicons name={watch.paused ? 'notifications-off-outline' : 'notifications'} size={13} color={watch.paused ? '#A2600B' : '#FFFFFF'} />
@@ -626,6 +685,8 @@ const s = StyleSheet.create({
   statusPill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: '#FEF2F2' },
   statusText: { fontSize: 11.5, fontWeight: '700', color: color.up },
   title: { fontSize: 18, lineHeight: 25, fontWeight: '600', color: color.text, letterSpacing: -0.35, marginTop: 12 },
+  priceCmpPill: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill, marginTop: 8 },
+  priceCmpText: { fontSize: 12.5, fontWeight: '700', letterSpacing: -0.2 },
   priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 10 },
   price: { fontSize: 27, lineHeight: 33, fontWeight: '800', color: color.text, letterSpacing: -0.7 },
   savedDelta: { fontSize: 13, fontWeight: '600' },

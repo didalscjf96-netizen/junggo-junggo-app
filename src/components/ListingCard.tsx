@@ -1,89 +1,108 @@
 /**
- * 크림·무신사 스타일 2열 큰 사진 매물 카드 & 그리드.
- * 탭하면 외부 브라우저 대신 중고중고 전용 상품 상세 화면(/listing)으로 이동해요.
+ * 크림·무신사 스타일 2열 상품 카드 — 정사각형 큰 사진 + 플랫폼 배지 + 하트 + 시세 대비 절약 뱃지
  */
 import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Listing } from '@/lib/api';
-import { color, platformStyle, radius, space } from '@/lib/theme';
-import { man, won } from '@/lib/format';
-import { useStore } from '@/lib/store';
 import { openListingDetail, type MarketStats } from '@/lib/listingNav';
-import { EmptyPhotoIcon } from './Icons';
+import { useStore } from '@/lib/store';
+import { radius, space, useTheme } from '@/lib/theme';
+import { man, won } from '@/lib/format';
+import { isReliableDeal } from '@/lib/market';
+import { tapLight, tapSuccess } from '@/lib/haptics';
 
-export interface ListingCardProps {
+interface CardProps {
   it: Listing;
   q?: string;
   stats?: MarketStats;
   isNew?: boolean;
+  onPress?: () => void;
 }
 
-function dealLabel(price: number, median?: number): string | null {
-  if (!median || median <= 0 || !price || price <= 0) return null;
-  const diff = median - price;
-  const pct = (diff / median) * 100;
-  if (pct < 7 || diff < 5000) return null;
-  if (diff >= 10000) return `시세보다 ${man(diff)}↓`;
-  return `-${Math.round(pct)}%`;
-}
-
-export function ListingCard({ it, q, stats, isNew }: ListingCardProps) {
-  const { isWatched, toggleListing } = useStore();
-  const saved = isWatched(it.url);
+export function ListingCard({ it, q, stats, isNew, onPress }: CardProps) {
+  const { isWatched, toggleListing, showToast } = useStore();
+  const { colors, isDark, platformStyle } = useTheme();
+  const watched = isWatched(it.url);
   const pf = platformStyle(it.site);
-  const deal = dealLabel(it.price, stats?.median);
+  const safeDeal = Boolean(stats?.median && isReliableDeal(it.price, stats.median));
+  const diff = safeDeal && stats?.median ? stats.median - it.price : 0;
+  const deal = diff >= 10000;
+
+  const handleOpen = () => {
+    tapLight();
+    if (onPress) onPress();
+    else openListingDetail({ listing: it, q, stats });
+  };
+
+  const handleHeart = () => {
+    const next = !watched;
+    if (next) tapSuccess();
+    else tapLight();
+    toggleListing(it, q);
+    showToast(next ? '이 매물 추적을 시작했어요' : '매물 추적을 해제했어요');
+  };
+
   const meta = [it.region, it.posted_rel].filter(Boolean).join(' · ');
 
   return (
-    <Pressable
-      onPress={() => openListingDetail({ listing: it, q, stats })}
-      style={({ pressed }) => [s.card, pressed && { opacity: 0.86 }]}
-    >
-      <View style={s.photoWrap}>
+    <Pressable onPress={handleOpen} style={({ pressed }) => [s.card, pressed && { opacity: 0.88 }]}>
+      <View style={[s.photoWrap, { backgroundColor: colors.surface, borderColor: colors.line }]}>
         {it.image ? (
           <Image source={{ uri: it.image }} style={s.photo} resizeMode="cover" />
         ) : (
-          <View style={s.photoEmpty}>
-            <EmptyPhotoIcon size={30} tint="#CBD5E1" />
+          <View style={[s.photoEmpty, { backgroundColor: colors.surface }]}>
+            <Ionicons name="image-outline" size={28} color={colors.textMuted} />
           </View>
         )}
 
-        {/* 좌상단 플랫폼 컬러 뱃지 */}
-        <View style={s.pfBadge}>
+        <View
+          style={[
+            s.pfBadge,
+            {
+              backgroundColor: isDark ? 'rgba(20,20,24,0.88)' : 'rgba(255,255,255,0.94)',
+              borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(20,20,24,0.08)',
+            },
+          ]}
+        >
           <View style={[s.pfDot, { backgroundColor: pf.solid }]} />
           <Text style={[s.pfText, { color: pf.text }]} numberOfLines={1}>{pf.label}</Text>
         </View>
 
-        {/* 우상단 찜 버튼 */}
         <Pressable
           onPress={(e) => {
-            e.stopPropagation();
-            toggleListing(it, q);
+            e.stopPropagation?.();
+            handleHeart();
           }}
           hitSlop={8}
-          accessibilityLabel={saved ? '이 매물 추적 해제' : '이 매물 추적'}
-          style={s.heartBtn}
+          accessibilityLabel={watched ? '추적 해제' : '이 매물 추적'}
+          style={[
+            s.heartBtn,
+            { backgroundColor: isDark ? 'rgba(20,20,24,0.88)' : 'rgba(255,255,255,0.92)' },
+          ]}
         >
-          <Ionicons name={saved ? 'heart' : 'heart-outline'} size={17} color={saved ? color.heart : color.text} />
+          <Ionicons
+            name={watched ? 'heart' : 'heart-outline'}
+            size={17}
+            color={watched ? colors.heart : colors.text}
+          />
         </Pressable>
 
-        {/* 좌하단 시세 대비 꿀매 뱃지 또는 NEW 뱃지 */}
         {deal ? (
-          <View style={s.dealBadge}>
-            <Text style={s.dealText}>{deal}</Text>
+          <View style={[s.dealBadge, { backgroundColor: isDark ? '#064E3B' : '#141418' }]}>
+            <Text style={s.dealText}>시세보다 {man(diff)}↓</Text>
           </View>
         ) : isNew ? (
-          <View style={s.newBadge}>
-            <Text style={s.newText}>NEW</Text>
+          <View style={[s.newBadge, { backgroundColor: colors.accent }]}>
+            <Text style={[s.newText, { color: colors.onAccent }]}>NEW</Text>
           </View>
         ) : null}
       </View>
 
       <View style={s.body}>
-        <Text style={s.title} numberOfLines={2}>{it.title}</Text>
-        <Text style={s.price} numberOfLines={1}>{won(it.price)}</Text>
-        {meta ? <Text style={s.meta} numberOfLines={1}>{meta}</Text> : null}
+        <Text style={[s.title, { color: colors.text }]} numberOfLines={2}>{it.title}</Text>
+        <Text style={[s.price, { color: colors.text }]} numberOfLines={1}>{won(it.price)}</Text>
+        {meta ? <Text style={[s.meta, { color: colors.textMuted }]} numberOfLines={1}>{meta}</Text> : null}
       </View>
     </Pressable>
   );
@@ -114,20 +133,21 @@ export function ListingGrid({ items, q, stats, newUrls }: { items: Listing[]; q?
 
 /** 2열 로딩 스켈레톤 */
 export function ListingGridSkeleton({ count = 6 }: { count?: number }) {
+  const { colors } = useTheme();
   const rows = Math.ceil(count / 2);
   return (
     <View style={s.grid}>
       {Array.from({ length: rows }).map((_, r) => (
         <View key={r} style={s.gridRow}>
           <View style={s.gridCell}>
-            <View style={s.skelPhoto} />
-            <View style={[s.skelLine, { width: '90%', marginTop: 10 }]} />
-            <View style={[s.skelLine, { width: '55%', height: 16, marginTop: 6 }]} />
+            <View style={[s.skelPhoto, { backgroundColor: colors.surface }]} />
+            <View style={[s.skelLine, { backgroundColor: colors.surface, width: '90%', marginTop: 10 }]} />
+            <View style={[s.skelLine, { backgroundColor: colors.surface, width: '55%', height: 16, marginTop: 6 }]} />
           </View>
           <View style={s.gridCell}>
-            <View style={s.skelPhoto} />
-            <View style={[s.skelLine, { width: '82%', marginTop: 10 }]} />
-            <View style={[s.skelLine, { width: '50%', height: 16, marginTop: 6 }]} />
+            <View style={[s.skelPhoto, { backgroundColor: colors.surface }]} />
+            <View style={[s.skelLine, { backgroundColor: colors.surface, width: '82%', marginTop: 10 }]} />
+            <View style={[s.skelLine, { backgroundColor: colors.surface, width: '50%', height: 16, marginTop: 6 }]} />
           </View>
         </View>
       ))}
@@ -141,13 +161,11 @@ const s = StyleSheet.create({
     width: '100%',
     aspectRatio: 1,
     borderRadius: radius.md,
-    backgroundColor: color.surface,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#EFEFF1',
   },
   photo: { width: '100%', height: '100%' },
-  photoEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: color.surface },
+  photoEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   pfBadge: {
     position: 'absolute',
     top: 8,
@@ -158,9 +176,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.94)',
     borderWidth: 0.5,
-    borderColor: 'rgba(20,20,24,0.08)',
   },
   pfDot: { width: 6, height: 6, borderRadius: 3 },
   pfText: { fontSize: 10.5, fontWeight: '700', letterSpacing: -0.2 },
@@ -171,7 +187,6 @@ const s = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: 'rgba(255,255,255,0.92)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -182,7 +197,6 @@ const s = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 6,
-    backgroundColor: color.text,
   },
   dealText: { fontSize: 10.5, fontWeight: '700', color: '#4ADE80', letterSpacing: -0.2 },
   newBadge: {
@@ -192,16 +206,15 @@ const s = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 6,
-    backgroundColor: color.text,
   },
-  newText: { fontSize: 10, fontWeight: '800', color: '#FFFFFF', letterSpacing: 0.3 },
+  newText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.3 },
   body: { paddingTop: 9, gap: 3 },
-  title: { fontSize: 13.5, lineHeight: 18, color: color.text, fontWeight: '400', letterSpacing: -0.25 },
-  price: { fontSize: 16, lineHeight: 21, color: color.text, fontWeight: '800', letterSpacing: -0.4, marginTop: 1 },
-  meta: { fontSize: 11.5, lineHeight: 15, color: color.textMuted, letterSpacing: -0.1 },
+  title: { fontSize: 13.5, lineHeight: 18, fontWeight: '400', letterSpacing: -0.25 },
+  price: { fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.4, marginTop: 1 },
+  meta: { fontSize: 11.5, lineHeight: 15, letterSpacing: -0.1 },
   grid: { paddingHorizontal: space.lg, gap: 20 },
   gridRow: { flexDirection: 'row', gap: 12 },
   gridCell: { flex: 1 },
-  skelPhoto: { width: '100%', aspectRatio: 1, borderRadius: radius.md, backgroundColor: color.surface },
-  skelLine: { height: 13, borderRadius: 5, backgroundColor: color.surface },
+  skelPhoto: { width: '100%', aspectRatio: 1, borderRadius: radius.md },
+  skelLine: { height: 13, borderRadius: 5 },
 });
