@@ -92,6 +92,26 @@ jobs:
           echo "source entitlements: $ENT"
           cat "$ENT" || true
 
+      - name: Embed entitlements in unsigned archive (ad-hoc)
+        run: |
+          set -euo pipefail
+          # 서명 없이 만든 아카이브는 exportArchive(클라우드 서명) 때 aps-environment가 빠져요.
+          # 배포 인증서 개인키는 러너 키체인에 없으니, 아카이브의 앱을 ad-hoc(-)으로 서명하면서 entitlement만 넣어요.
+          # 실제 배포 서명은 다음 export 단계가 하고, 그때 이 entitlement가 유지돼요.
+          APP=$(ls -d "$RUNNER_TEMP"/JunggoJunggo.xcarchive/Products/Applications/*.app | head -1)
+          ENT=$(find ios -name '*.entitlements' | head -1)
+          echo "archived app: $APP"
+          echo "source entitlements: $ENT"
+          grep -A1 aps-environment "$ENT"
+          if [ -d "$APP/Frameworks" ]; then
+            find "$APP/Frameworks" -depth \( -name '*.framework' -o -name '*.dylib' \) -print0 | while IFS= read -r -d '' fw; do
+              codesign --force --sign - "$fw"
+            done
+          fi
+          codesign --force --sign - --entitlements "$ENT" "$APP"
+          echo "===== archive entitlements after ad-hoc embed ====="
+          codesign -d --entitlements :- "$APP"
+
       - name: Export (and upload to TestFlight)
         run: |
           # 업로드는 서명된 IPA의 aps-environment를 확인·보정한 뒤에 따로 해요.
@@ -106,7 +126,7 @@ jobs:
           echo "build number: $IOS_BUILD_NUMBER, destination: $DEST"
 
 
-      - name: Verify and fix signed entitlements (aps-environment)
+      - name: Verify signed entitlements (aps-environment)
         run: |
           set -euo pipefail
           IPA=$(ls "$RUNNER_TEMP"/export/*.ipa 2>/dev/null | head -1 || true)
@@ -123,41 +143,10 @@ jobs:
           echo "signed app: $APP"
           codesign -d --entitlements :- "$APP" > "$RUNNER_TEMP/signed-entitlements.plist" 2>"$RUNNER_TEMP/codesign-ent.err" || true
           if [ ! -s "$RUNNER_TEMP/signed-entitlements.plist" ]; then cat "$RUNNER_TEMP/codesign-ent.err" > "$RUNNER_TEMP/signed-entitlements.plist"; fi
-          echo "===== signed entitlements before fix ====="
+          echo "===== signed entitlements in exported IPA ====="
           cat "$RUNNER_TEMP/signed-entitlements.plist" || true
-          ENT_SRC=$(find ios -name '*.entitlements' | head -1)
-          echo "source entitlements: $ENT_SRC"
-          cat "$ENT_SRC"
-
-          if grep -q "aps-environment" "$RUNNER_TEMP/signed-entitlements.plist" && grep -A1 "aps-environment" "$RUNNER_TEMP/signed-entitlements.plist" | grep -q "production"; then
-            echo "aps-environment production is already present in the signed app"
-          else
-            echo "aps-environment production missing from signed app; re-signing with source entitlements"
-            IDENTITY=$(codesign -dv --verbose=4 "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -1 || true)
-            echo "signing authority: ${IDENTITY:-none}"
-            if [ -z "${IDENTITY:-}" ]; then
-              echo "::error::Could not read signing identity from exported app"
-              exit 1
-            fi
-            # 기존 서명 권한에 aps-environment=production을 합쳐요.
-            python3 scripts/merge-push-entitlements.py "$RUNNER_TEMP/signed-entitlements.plist" "$ENT_SRC" "$RUNNER_TEMP/fixed-entitlements.plist"
-            if [ -d "$APP/Frameworks" ]; then
-              find "$APP/Frameworks" -type d \( -name '*.framework' -o -name '*.dylib' \) -print0 | while IFS= read -r -d '' fw; do
-                codesign --force --sign "$IDENTITY" --preserve-metadata=identifier,entitlements,flags "$fw" || codesign --force --sign "$IDENTITY" "$fw"
-              done
-            fi
-            codesign --force --sign "$IDENTITY" --entitlements "$RUNNER_TEMP/fixed-entitlements.plist" "$APP"
-            rm -f "$IPA"
-            (cd "$RUNNER_TEMP/ipa-check" && zip -qry "$IPA" Payload)
-            rm -rf "$RUNNER_TEMP/ipa-check"
-            mkdir -p "$RUNNER_TEMP/ipa-check"
-            unzip -q "$IPA" -d "$RUNNER_TEMP/ipa-check"
-            APP=$(ls -d "$RUNNER_TEMP"/ipa-check/Payload/*.app | head -1)
-            codesign -d --entitlements :- "$APP" > "$RUNNER_TEMP/signed-entitlements.plist" 2>"$RUNNER_TEMP/codesign-ent.err" || true
-            if [ ! -s "$RUNNER_TEMP/signed-entitlements.plist" ]; then cat "$RUNNER_TEMP/codesign-ent.err" > "$RUNNER_TEMP/signed-entitlements.plist"; fi
-            echo "===== signed entitlements after fix ====="
-            cat "$RUNNER_TEMP/signed-entitlements.plist"
-          fi
+          echo
+          codesign -dv --verbose=2 "$APP" 2>&1 | grep -E '^(Authority|Signature|TeamIdentifier)' || true
 
           if ! grep -q "aps-environment" "$RUNNER_TEMP/signed-entitlements.plist"; then
             echo "::error::aps-environment is missing from the signed app entitlements"
@@ -174,6 +163,7 @@ jobs:
             echo "embedded profile entitlements:"
             /usr/libexec/PlistBuddy -c 'Print :Entitlements' "$RUNNER_TEMP/embedded-profile.plist" || true
           fi
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' "$APP/Info.plist" || true
           echo "IPA_PATH=$IPA" >> "$GITHUB_ENV"
 
       - name: Upload to TestFlight
