@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Keyboard,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,11 +12,12 @@ import {
   View,
 } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as api from '@/lib/api';
 import { analyze, type StatusFilter } from '@/lib/market';
 import { useStore } from '@/lib/store';
-import { radius, space, useTheme, webNoOutline } from '@/lib/theme';
+import { radius, space, useTheme, webNoOutline, type ThemeColors } from '@/lib/theme';
 import { man } from '@/lib/format';
 import { tapLight, tapSelect } from '@/lib/haptics';
 import { Button, Empty, Option, Sheet, SwitchItem, T } from '@/components/ui';
@@ -27,6 +29,99 @@ const SITES = ['전체', '당근', '번개장터', '중고나라', '쿠팡 반�
 const P2P_SITES = ['전체', '당근', '번개장터', '중고나라'];
 const CONDS: api.Condition[] = ['전체', '미개봉·새상품', 'S급·거의새것', '일반'];
 const STATUS_OPTS: StatusFilter[] = ['판매중만', '전체', '예약중', '판매완료'];
+
+/** 검색 결과 화면 상단: 뒤로가기 + 바로 다시 검색할 수 있는 입력창 */
+function ResultsSearchHeader({
+  value,
+  onChangeText,
+  onSubmit,
+  onClear,
+  colors,
+}: {
+  value: string;
+  onChangeText: (t: string) => void;
+  onSubmit: () => void;
+  onClear: () => void;
+  colors: ThemeColors;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[hs.wrap, { paddingTop: insets.top, backgroundColor: colors.bg }]}>
+      <View style={hs.row}>
+        <Pressable
+          onPress={() => {
+            tapLight();
+            if (router.canGoBack()) router.back();
+            else router.replace('/');
+          }}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="뒤로"
+          style={({ pressed }) => [hs.back, pressed && { opacity: 0.5 }]}
+        >
+          <Ionicons name="chevron-back" size={28} color={colors.text} />
+        </Pressable>
+        <View style={[hs.pill, { backgroundColor: colors.accentSoft }]}>
+          <Pressable onPress={onSubmit} hitSlop={6} accessibilityRole="button" accessibilityLabel="검색">
+            <Ionicons name="search-outline" size={18} color={colors.textSub} />
+          </Pressable>
+          <TextInput
+            value={value}
+            onChangeText={onChangeText}
+            onSubmitEditing={onSubmit}
+            returnKeyType="search"
+            clearButtonMode="never"
+            autoCorrect={false}
+            autoCapitalize="none"
+            placeholder="찾는 물건을 검색해 보세요"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="검색어 입력"
+            style={[hs.input, { color: colors.text }, webNoOutline]}
+          />
+          {value.length > 0 ? (
+            <Pressable onPress={onClear} hitSlop={8} accessibilityRole="button" accessibilityLabel="지우기">
+              <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const hs = StyleSheet.create({
+  wrap: { width: '100%' },
+  row: {
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingRight: space.lg,
+  },
+  back: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 2,
+  },
+  pill: {
+    flex: 1,
+    height: 40,
+    borderRadius: radius.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+  },
+  input: {
+    flex: 1,
+    height: '100%',
+    fontSize: 15,
+    fontWeight: '500',
+    letterSpacing: -0.2,
+    paddingVertical: 0,
+  },
+});
 
 export default function Search() {
   const { q, tab } = useLocalSearchParams<{ q: string; tab?: string }>();
@@ -41,6 +136,10 @@ export default function Search() {
   } = useStore();
   const { colors } = useTheme();
   const listRef = useRef<FlatList>(null);
+  const cpScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  // 결과 화면 상단 검색창 (현재 검색어로 시작)
+  const [draft, setDraft] = useState(String(q || '').trim());
 
   const loc = settings.region?.id || null;
   const [data, setData] = useState<api.SearchResponse | null>(null);
@@ -74,6 +173,49 @@ export default function Search() {
     if (queryStr) addRecentSearch(queryStr);
   }, [queryStr, addRecentSearch]);
 
+  // 다른 경로(최근 검색어·쿠팡 카테고리 등)로 검색어가 바뀌면 입력창도 맞춰요
+  const [syncedQuery, setSyncedQuery] = useState(queryStr);
+  if (syncedQuery !== queryStr) {
+    setSyncedQuery(queryStr);
+    setDraft(queryStr);
+  }
+
+  const scrollTop = () => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    cpScrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
+  const submitDraft = () => {
+    const next = draft.trim();
+    Keyboard.dismiss();
+    if (!next) {
+      setDraft(queryStr);
+      return;
+    }
+    setDraft(next);
+    if (next === queryStr) {
+      // 같은 검색어면 새로 불러와서 새로고침해요
+      scrollTop();
+      setShowTop(false);
+      load(true);
+      return;
+    }
+    router.setParams({ q: next });
+  };
+
+  // 화면 안에서 쓰는 <Stack.Screen options>는 객체만 받아요 (함수형은 무시됨)
+  const headerOptions = {
+    header: () => (
+      <ResultsSearchHeader
+        value={draft}
+        onChangeText={setDraft}
+        onSubmit={submitDraft}
+        onClear={() => setDraft('')}
+        colors={colors}
+      />
+    ),
+  };
+
   const load = async (isPull = false) => {
     if (!queryStr) {
       setData(null);
@@ -95,16 +237,20 @@ export default function Search() {
 
     try {
       const res = await api.search(queryStr, loc);
+      if (seq !== cpSeq.current) return; // 더 새로운 검색이 시작됐으면 이전 결과는 버려요
       setData(res);
     } catch (e: any) {
+      if (seq !== cpSeq.current) return;
       setErr(e?.message || '검색에 실패했어요');
     } finally {
-      if (isPull) setRefreshing(false);
+      if (isPull && seq === cpSeq.current) setRefreshing(false);
     }
   };
 
   useEffect(() => {
+    scrollTop();
     load(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryStr, loc]);
 
   const minPrice = useMemo(() => {
@@ -328,7 +474,7 @@ export default function Search() {
   if (!queryStr) {
     return (
       <View style={[s.screen, { backgroundColor: colors.bg }]}>
-        <Stack.Screen options={{ title: '검색' }} />
+        <Stack.Screen options={headerOptions} />
         <ScrollView contentContainerStyle={s.emptySearchWrap}>
           {recentSearches.length > 0 ? (
             <View>
@@ -367,10 +513,11 @@ export default function Search() {
 
   return (
     <View style={[s.screen, { backgroundColor: colors.bg }]}>
-      <Stack.Screen options={{ title: data?.q || queryStr }} />
+      <Stack.Screen options={headerOptions} />
 
       {isCoupang ? (
         <ScrollView
+          ref={cpScrollRef}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: space.xxl * 2 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={colors.text} />}
